@@ -81,6 +81,19 @@ class DspProtocolTest {
     }
 
     @Test
+    fun xdaCrossoverSyncDoesNotEncodeInputGain() {
+        val profile = AmpProfiles.byId("XDA94RB")
+        DspProtocol.resetSequence()
+        val packets = DspProtocol.group(GroupSettings("front", "hpf", 80, 12), profile)
+
+        assertEquals(
+            listOf("8C01", "8B020050", "880400"),
+            packets.map { DspProtocol.hex(it.copyOfRange(15, it.size)) },
+        )
+        assertFalse(HardwareCapabilities.hasIndependentAmplifierGain)
+    }
+
+    @Test
     fun crossoverEncoderRejectsGroupsAbsentFromTheSelectedProfile() {
         assertThrows(IllegalArgumentException::class.java) {
             DspProtocol.group(GroupSettings("sub"), AmpProfiles.byId("XDA94RB"))

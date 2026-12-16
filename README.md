@@ -6,8 +6,8 @@
 
 <p align="center">A native Android Bluetooth controller for Jensen XDA DSP amplifiers.</p>
 
-<p align="center"><strong>Version 0.3</strong> · <a href="LICENSE">Apache-2.0</a></p>
-<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.3">Download the v0.3 APK</a></p>
+<p align="center"><strong>Version 0.4</strong> · <a href="LICENSE">Apache-2.0</a></p>
+<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.4">Download the v0.4 APK</a></p>
 
 > Independent community project. Jensen and XDA names are used only to describe compatibility; this project is not affiliated with or endorsed by Jensen or ASA Electronics.
 
@@ -40,7 +40,7 @@ Profiles and protocol behavior are covered by automated unit tests. No Android d
 | Bass boost | On/off only. No user-adjustable boost amount is transferred. |
 | RGB | Existing off, solid, cycle, and breathe flags, with hue-wheel color selection, saturation, and brightness. An RGB animation-speed command is not established. |
 | Parametric EQ | Not included. The inspected encoders do not establish a PEQ transfer format, so v0.3 removes the local-only editor. |
-| Amplifier/input gain | Not implemented. No gain opcode or payload was found in the inspected TypeScript and Swift encoders. Separate crossover channel selectors are not evidence of separate gain controls. |
+| Channel input gain | Not implemented. The original 200 mV–6.0 V `gainMv` slider updates local state, but `encodeMaster`/`encodeXover` omit it; no verified XDA gain command, per-group Sync, or Default handler exists. |
 | Remote-bass level | Not implemented as a hardware control; no verified transfer command was found. |
 | DSP readback | Not available in the app. AE02 notifications are shown as raw bytes; there is no verified response parser or state mapping. |
 | Presets | Built-in graphic EQ profiles and user snapshots. Applying one sends only verified controls; the UI reports the latest successful GATT write callbacks, not a confirmed active amplifier preset. |
@@ -75,7 +75,7 @@ To install the APK downloaded from Releases, allow your browser or file manager 
 
 ## Tests and hardware validation
 
-The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, XDA-only model and migration checks, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. See [test and hardware status](docs/testing.md) for v0.3 results and artifact details.
+The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, XDA-only model and migration checks, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. Compact Compose previews cover the centered control panels at 360 dp and the color bar/wheel at 320 dp. See [test and hardware status](docs/testing.md) for v0.4 results and artifact details.
 
 Physical acceptance testing remains necessary for BLE discovery, negotiation, command pacing, audible control behavior, each amplifier profile, and disconnect/reconnect behavior. No physical-device results are claimed.
 

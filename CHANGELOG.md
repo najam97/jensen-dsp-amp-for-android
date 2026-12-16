@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4
+
+- Centered master volume and active-profile controls and reflowed the profile chips for narrow phones.
+- Reduced the RGB hue-wheel footprint, constrained it to available width, and centered a selected-color swatch inside the ring.
+- Re-audited the upstream gain path: the 200 mV–6.0 V per-group `gainMv` slider is not included in `encodeMaster` or `encodeXover`; the general Sync and Reset paths do not transfer it. No gain slider or gain-specific Sync/Default controls are presented as hardware-backed.
+- Added compact layout previews and a protocol regression test proving X-OVER packets contain no input-gain transfer.
+- Retained XDA-only profiles and the existing explicit GATT-write/readback limitation.
+- Updated package version to `0.4` (version code `4`).
+- No physical amplifier testing was performed.
+
 ## 0.3
 
 - Restricted selectable amplifier profiles to XDA91RB, XDA92RB, XDA94RB, and XDA95RB; JA and BOA profiles are no longer included.

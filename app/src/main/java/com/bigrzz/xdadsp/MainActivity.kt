@@ -16,8 +16,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -60,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,6 +74,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bigrzz.xdadsp.data.BleUiState
@@ -390,41 +394,141 @@ private fun ControlScreen(
     viewModel: DspViewModel,
 ) {
     ScrollScreen {
-        Panel {
-            SectionTitle("Master", "Hardware command · 0–40")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${settings.master}", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(10.dp))
-                Text("LEVEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Text("Mute", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Switch(checked = settings.muted, onCheckedChange = viewModel::setMuted)
-            }
+        MasterPanel(
+            master = settings.master,
+            muted = settings.muted,
+            onMasterChange = viewModel::setMaster,
+            onMasterChangeFinished = viewModel::applyMaster,
+            onMuteChange = viewModel::setMuted,
+            status = { TransferStatus(ble) },
+        )
+        ActiveProfilePanel(
+            modelId = settings.modelId,
+            profileConfirmed = settings.profileConfirmed,
+            bleReady = ble.ready,
+            connectedName = ble.connectedName,
+            onSelectModel = viewModel::selectModel,
+        )
+    }
+}
+
+@Composable
+private fun MasterPanel(
+    master: Int,
+    muted: Boolean,
+    onMasterChange: (Float) -> Unit,
+    onMasterChangeFinished: () -> Unit,
+    onMuteChange: (Boolean) -> Unit,
+    status: @Composable () -> Unit,
+) {
+    Panel {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                "Master",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "Hardware command · 0–40",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "$master",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "LEVEL",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Slider(
-                value = settings.master.toFloat(),
-                onValueChange = viewModel::setMaster,
-                onValueChangeFinished = viewModel::applyMaster,
+                modifier = Modifier.fillMaxWidth(),
+                value = master.toFloat(),
+                onValueChange = onMasterChange,
+                onValueChangeFinished = onMasterChangeFinished,
                 valueRange = 0f..40f,
                 steps = 39,
             )
-            TransferStatus(ble)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Mute", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Switch(checked = muted, onCheckedChange = onMuteChange)
+            }
+            status()
         }
-        Panel {
-            SectionTitle("Active profile", "A profile selects packet channel groups; it is not device readback.")
-            Text(settings.modelId, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            val detected = if (ble.ready) AmpProfiles.detect(ble.connectedName.orEmpty()) else null
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActiveProfilePanel(
+    modelId: String,
+    profileConfirmed: Boolean,
+    bleReady: Boolean,
+    connectedName: String?,
+    onSelectModel: (String) -> Unit,
+) {
+    Panel {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Active profile",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "A profile selects packet channel groups; it is not device readback.",
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                modelId,
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            val detected = if (bleReady) AmpProfiles.detect(connectedName.orEmpty()) else null
             if (detected != null) {
                 Text(
                     "Profile matched to connected device name · ${detected.id}",
+                    modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             } else {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = 2,
+                    horizontalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     AmpProfiles.all.forEach { profile ->
                         FilterChip(
-                            selected = settings.modelId == profile.id,
-                            onClick = { viewModel.selectModel(profile.id) },
+                            selected = modelId == profile.id,
+                            onClick = { onSelectModel(profile.id) },
                             label = { Text(profile.id) },
                         )
                     }
@@ -432,17 +536,51 @@ private fun ControlScreen(
             }
             Text(
                 "Use the detected model when it appears in the Bluetooth name. Otherwise confirm the amplifier model before sending controls.",
+                modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
             )
             Text(
-                if (settings.profileConfirmed) {
+                if (profileConfirmed) {
                     "Profile confirmed. Connection still does not apply saved defaults; each hardware change is explicit."
                 } else {
                     "Confirm the correct profile before sending controls. Connection never applies saved defaults."
                 },
+                modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Preview(name = "Control panels · 360dp", showBackground = true, widthDp = 360, heightDp = 800)
+@Composable
+private fun ControlPanelsCompactPreview() {
+    JensenTheme(darkTheme = true, accentTheme = "orange") {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            MasterPanel(
+                master = 28,
+                muted = false,
+                onMasterChange = {},
+                onMasterChangeFinished = {},
+                onMuteChange = {},
+                status = { Text("Connected. No control values have been written.") },
+            )
+            ActiveProfilePanel(
+                modelId = "XDA94RB",
+                profileConfirmed = true,
+                bleReady = false,
+                connectedName = null,
+                onSelectModel = {},
             )
         }
     }
@@ -709,23 +847,21 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
             }
         }
         Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle("Experimental input gain", "Unavailable · protocol support is unverified.")
-                    Text(
-                        "No gain opcode or payload is present in the inspected encoders. Separate front/rear crossover selectors do not prove independent amplifier gain.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(
-                    checked = false,
-                    onCheckedChange = {},
-                    enabled = HardwareCapabilities.hasIndependentAmplifierGain,
-                )
-            }
+            SectionTitle(
+                "Channel input gain",
+                if (HardwareCapabilities.hasIndependentAmplifierGain) {
+                    "Hardware-backed"
+                } else {
+                    "Unavailable · no verified gain transfer command."
+                },
+            )
             Text(
-                "The control remains disabled and sends nothing. It will only be enabled when a verified hardware command is available.",
+                "The upstream 200 mV–6.0 V slider changes local app state only; the crossover and master packets do not include it.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Sync and Default are not offered for gain: the overall sync path omits it, and no verified gain write/reset command exists.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -756,13 +892,14 @@ private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
+                        .height(44.dp),
                     color = if (rgb.mode == "off") MaterialTheme.colorScheme.surfaceVariant else selectedColor,
                     shape = MaterialTheme.shapes.medium,
                 ) {}
             }
             HueWheel(
                 hue = rgb.hue,
+                previewColor = selectedColor,
                 onHueChange = { hue -> viewModel.setRgb(rgb.copy(hue = hue), false) },
                 onHueChangeFinished = viewModel::applyRgb,
             )
@@ -793,16 +930,18 @@ private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
 @Composable
 private fun HueWheel(
     hue: Int,
+    previewColor: Color,
     onHueChange: (Int) -> Unit,
     onHueChangeFinished: () -> Unit,
 ) {
     val hueChanged = rememberUpdatedState(onHueChange)
     val hueFinished = rememberUpdatedState(onHueChangeFinished)
     val latestHue = rememberUpdatedState(hue)
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val wheelSize = maxWidth.coerceAtMost(232.dp)
         Canvas(
             modifier = Modifier
-                .size(260.dp)
+                .size(wheelSize)
                 .semantics {
                     contentDescription = "RGB hue wheel"
                     stateDescription = "$hue degrees"
@@ -875,17 +1014,41 @@ private fun HueWheel(
             drawCircle(Color.hsv(hue.toFloat(), 1f, 1f), radius = ringWidth * 0.25f, center = marker)
         }
         Surface(
-            modifier = Modifier.size(104.dp),
+            modifier = Modifier
+                .size(wheelSize * 0.32f)
+                .semantics { contentDescription = "Selected light color preview" },
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
+            color = previewColor,
             tonalElevation = 3.dp,
+        ) {}
+    }
+}
+
+@Preview(name = "RGB wheel · 320dp", showBackground = true, widthDp = 320, heightDp = 480)
+@Composable
+private fun HueWheelCompactPreview() {
+    val selectedColor = Color.hsv(210f, 0.82f, 0.78f)
+    JensenTheme(darkTheme = true, accentTheme = "orange") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("HUE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${hue}°", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                color = selectedColor,
+                shape = MaterialTheme.shapes.medium,
+            ) {}
+            HueWheel(
+                hue = 210,
+                previewColor = selectedColor,
+                onHueChange = {},
+                onHueChangeFinished = {},
+            )
         }
     }
 }

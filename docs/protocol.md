@@ -55,9 +55,15 @@ The upstream EQ UI keeps one `eqGains` array and uses the selected output group 
 
 For XDA94RB, the profile routes the front pair CH1/2 to protocol channel selector 1 and the rear pair CH3/4 to selector 3 for filter/crossover commands. Those selectors are not evidence of independent EQ routing or amplifier/input gain. No gain command is exposed.
 
+## X-OVER input gain and sync actions
+
+The upstream TypeScript model has `gainMv` in its channel-group state. The X-OVER slider displays 200 mV–6.0 V in 50 mV increments and defaults each group to 500 mV. However, the Bluetooth encoder never reads that field: `encodeMaster` serializes master volume/mute only, and `encodeXover` emits channel selection (`0x8C`), crossover filter/frequency (`0x8B`), and bass-boost on/off (`0x88 0x04`). The full `encodeSession` sync therefore does not transfer `gainMv`. Although XDA94 front/rear and XDA95 group selectors use channel IDs 1/3/5 before crossover commands, no gain payload or group-gain transfer is implemented for those or other XDA models.
+
+The protocol file declares `channelSync` (`0x8E`), `filterReset` (`0x8F`), and `EQ_SUB.allSync` (`0x05`), but those constants have no call sites or payload implementation in the inspected source. The upstream X-OVER component has no per-group Sync or Default handler. Its only DSP reset recreates local defaults (including 500 mV gain state); the general BLE sync path still omits gain. The iOS app has no `gainMv` state or gain encoder; its sync writes master, shared EQ, channel-1 filter/bass boost, and RGB only. Thus the original slider is not evidence that hardware gain is supported, and Android intentionally provides no editable gain slider or gain Sync/Default actions.
+
 The `88 04` bass-boost command carries a single boolean value (`00` off, `01` on). The upstream TypeScript UI shows a 0–12 dB amount in `src/components/app/xover-view.tsx`, but `src/lib/dsp/response.ts` uses that value only for its local response curve; `src/lib/bluetooth/protocol.ts` encodes only the boolean. The iOS `ios-app/XDADSP/Jlbt.swift` encoder likewise sends only on/off. Therefore a 0–10 (or 0–12) dB hardware control is not established by the available source. Android exposes only the verified toggle and does not include a local-only PEQ editor. The documented evidence also does not establish a hardware readback mechanism, independent pair EQ, amplifier gain, remote-bass-level transfer, or RGB speed transfer.
 
-Only XDA91RB, XDA92RB, XDA94RB, and XDA95RB profiles are available in v0.3. JA and BOA profiles were removed. The XDA profile definitions preserve the upstream channel groups; their real-device applicability remains unverified.
+Only XDA91RB, XDA92RB, XDA94RB, and XDA95RB profiles are available in v0.4. JA and BOA profiles remain excluded. The XDA profile definitions preserve the upstream channel groups; their real-device applicability remains unverified.
 
 ## Connection synchronization
 
