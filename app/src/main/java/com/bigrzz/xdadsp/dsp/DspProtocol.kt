@@ -72,7 +72,7 @@ object DspProtocol {
         channels: Int,
         outputLevels: List<Int>?,
     ): ByteArray {
-        val packed = (value.coerceIn(0, 40) and 0x7F) or (if (muted) 0x80 else 0)
+        val packed = (value.coerceIn(0, MASTER_VOLUME_MAX) and 0x7F) or (if (muted) 0x80 else 0)
         val payload = IntArray(8)
         payload[0] = OP_VOLUME
         payload[1] = packed
@@ -81,7 +81,7 @@ object DspProtocol {
             "The output-level vector must include every encoded channel."
         }
         for (index in 0 until outputCount) {
-            val output = outputLevels?.get(index)?.coerceIn(0, 10) ?: value.coerceIn(0, 40)
+            val output = outputLevels?.get(index)?.coerceIn(0, 10) ?: value.coerceIn(0, MASTER_VOLUME_MAX)
             payload[index + 2] = (output and 0x7F) or (if (muted) 0x80 else 0)
         }
         return frame(payload)
@@ -136,6 +136,26 @@ object DspProtocol {
         )
     }
 
+    fun crossover(group: GroupSettings, profile: AmpProfile): List<ByteArray> {
+        val channel = profile.group(group.id)?.protocolChannel
+            ?: throw IllegalArgumentException("Group ${group.id} is not present in ${profile.id}.")
+        val filterType = filterType(group.mode, group.slope)
+        val frequency = if (filterType == 0) 20 else group.frequency.coerceIn(20, 20000)
+        return listOf(
+            frame(intArrayOf(OP_CHANNEL, channel)),
+            frame(intArrayOf(OP_FILTER, filterType, (frequency ushr 8) and 0xFF, frequency and 0xFF)),
+        )
+    }
+
+    fun bassBoost(group: GroupSettings, profile: AmpProfile): List<ByteArray> {
+        val channel = profile.group(group.id)?.protocolChannel
+            ?: throw IllegalArgumentException("Group ${group.id} is not present in ${profile.id}.")
+        return listOf(
+            frame(intArrayOf(OP_CHANNEL, channel)),
+            frame(intArrayOf(OP_EQ, EQ_BASS_BOOST, if (group.bassBoost) 1 else 0)),
+        )
+    }
+
     fun crossovers(settings: AppSettings, profile: AmpProfile): List<ByteArray> =
         profile.groups.flatMap { profileGroup ->
             group(
@@ -181,9 +201,20 @@ object DspProtocol {
         }
 
     fun filterType(mode: String, slope: Int): Int = when (mode) {
-        "hpf" -> if (slope >= 18) 1 else if (slope >= 12) 2 else 3
-        "lpf" -> if (slope >= 18) 4 else if (slope >= 12) 5 else 6
-        else -> 0
+        "full" -> 0
+        "hpf" -> when (slope) {
+            18 -> 1
+            12 -> 2
+            6 -> 3
+            else -> throw IllegalArgumentException("Unsupported crossover slope: $slope.")
+        }
+        "lpf" -> when (slope) {
+            18 -> 4
+            12 -> 5
+            6 -> 6
+            else -> throw IllegalArgumentException("Unsupported crossover slope: $slope.")
+        }
+        else -> throw IllegalArgumentException("Unsupported crossover mode: $mode.")
     }
 
     fun sampleEq(gains: List<Int>, targets: IntArray): List<Int> = targets.map { frequency ->

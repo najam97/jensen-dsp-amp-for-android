@@ -16,6 +16,7 @@ import com.bigrzz.xdadsp.dsp.AppSettings
 import com.bigrzz.xdadsp.dsp.DspProtocol
 import com.bigrzz.xdadsp.dsp.EqPresets
 import com.bigrzz.xdadsp.dsp.GroupSettings
+import com.bigrzz.xdadsp.dsp.MASTER_VOLUME_MAX
 import com.bigrzz.xdadsp.dsp.PresetSnapshot
 import com.bigrzz.xdadsp.dsp.RgbSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +24,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -36,6 +41,15 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
     val bleState: StateFlow<BleUiState> = bleRepository.state
+    private val writeMutex = Mutex()
+    private val realtimeJobs = mutableMapOf<String, Job>()
+    private val pendingRealtimeActions = mutableMapOf<String, () -> Unit>()
+    private val pendingGroupChanges = mutableMapOf<String, GroupChanges>()
+
+    private data class GroupChanges(
+        val crossover: Boolean = false,
+        val bassBoost: Boolean = false,
+    )
 
     private val _storageError = MutableStateFlow<String?>(null)
     val storageError: StateFlow<String?> = _storageError.asStateFlow()
@@ -128,6 +142,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectModel(modelId: String) {
+        cancelRealtimeWrites()
         diagnosticLogger.record("APP profile selected=$modelId")
         val profile = AmpProfiles.byId(modelId)
         updateSettings { it.forProfile(profile) }
@@ -140,11 +155,18 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(accentTheme = accent) }
     }
 
-    fun setMaster(value: Float) = updateSettings {
-        it.copy(master = value.roundToInt().coerceIn(0, 40))
+    fun setMaster(value: Float) {
+        updateSettings {
+            it.copy(master = value.roundToInt().coerceIn(0, MASTER_VOLUME_MAX))
+        }
+        scheduleRealtimeWrite("master") { sendMaster() }
     }
 
     fun applyMaster() {
+        flushRealtimeWrite("master") { sendMaster() }
+    }
+
+    private fun sendMaster() {
         val current = _settings.value
         val profile = AmpProfiles.byId(current.modelId)
         send(
@@ -158,17 +180,18 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         applyMaster()
     }
 
-    fun setEqGain(index: Int, value: Float) = updateSettings { current ->
-        val gains = current.eqGains.toMutableList()
-        if (index in gains.indices) gains[index] = value.roundToInt()
-        current.copy(eqGains = gains, eqPreset = "custom")
+    fun setEqGain(index: Int, value: Float) {
+        updateSettings { current ->
+            val gains = current.eqGains.toMutableList()
+            if (index in gains.indices) gains[index] = value.roundToInt()
+            current.copy(eqGains = gains, eqPreset = "custom")
+        }
+        scheduleRealtimeWrite("eq") { sendGraphicEq(null) }
     }
 
-    fun applyGraphicEq() {
-        applyGraphicEq(presetName = null)
-    }
+    fun applyGraphicEq() = flushRealtimeWrite("eq") { sendGraphicEq(null) }
 
-    private fun applyGraphicEq(presetName: String?) {
+    private fun sendGraphicEq(presetName: String?) {
         val current = _settings.value
         send(
             DspProtocol.graphic(current.eqGains, current.eqPreset, AmpProfiles.byId(current.modelId)),
@@ -180,7 +203,8 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun applyEqPreset(name: String) {
         val gains = EqPresets.values[name] ?: return
         updateSettings { it.copy(eqGains = gains, eqPreset = EqPresets.idFor(name)) }
-        applyGraphicEq(name)
+        cancelRealtimeWrite("eq")
+        sendGraphicEq(name)
     }
 
     fun selectGroup(id: String) {
@@ -188,11 +212,26 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(activeGroupId = id) }
     }
 
-    fun patchGroup(id: String, patch: GroupSettings, applyToHardware: Boolean) {
+    fun patchGroup(id: String, transform: (GroupSettings) -> GroupSettings) {
+        val previous = _settings.value.group(id) ?: return
+        val patched = transform(previous)
+        if (patched == previous) return
         updateSettings { current ->
-            current.copy(groups = current.groups.map { if (it.id == id) patch else it })
+            current.copy(groups = current.groups.map { if (it.id == id) patched else it })
         }
-        if (applyToHardware) applyGroup(id)
+        val changes = GroupChanges(
+            crossover = previous.mode != patched.mode ||
+                previous.frequency != patched.frequency ||
+                previous.slope != patched.slope,
+            bassBoost = previous.bassBoost != patched.bassBoost,
+        )
+        if (!changes.crossover && !changes.bassBoost) return
+        val pending = pendingGroupChanges[id]
+        pendingGroupChanges[id] = GroupChanges(
+            crossover = changes.crossover || pending?.crossover == true,
+            bassBoost = changes.bassBoost || pending?.bassBoost == true,
+        )
+        scheduleRealtimeWrite("group:$id") { sendPendingGroupChanges(id) }
     }
 
     fun setOutputLevel(id: String, value: Int) {
@@ -226,14 +265,26 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyGroup(id: String = _settings.value.activeGroupId) {
+        flushRealtimeWrite("group:$id") {
+            sendGroupChanges(id, pendingGroupChanges.remove(id) ?: GroupChanges(crossover = true))
+        }
+    }
+
+    private fun sendPendingGroupChanges(id: String) {
+        val changes = pendingGroupChanges.remove(id) ?: return
+        sendGroupChanges(id, changes)
+    }
+
+    private fun sendGroupChanges(id: String, changes: GroupChanges) {
         val current = _settings.value
         val profile = AmpProfiles.byId(current.modelId)
         val group = current.group(id) ?: return
         try {
-            send(
-                DspProtocol.group(group, profile),
-                operation = "Crossover apply group=$id mode=${group.mode} frequencyHz=${group.frequency} slopeDb=${group.slope} bassBoost=${group.bassBoost}",
-            )
+            val frames = buildList {
+                if (changes.crossover) addAll(DspProtocol.crossover(group, profile))
+                if (changes.bassBoost) addAll(DspProtocol.bassBoost(group, profile))
+            }
+            send(frames, operation = "Crossover apply group=$id mode=${group.mode} frequencyHz=${group.frequency} slopeDb=${group.slope} bassBoost=${group.bassBoost}")
         } catch (error: IllegalArgumentException) {
             reportError(error)
         }
@@ -242,15 +293,16 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun setRgb(rgb: RgbSettings, applyToHardware: Boolean) {
         updateSettings { it.copy(rgb = rgb) }
         if (applyToHardware) {
-            send(
-                listOf(DspProtocol.rgb(rgb)),
-                operation = "RGB apply mode=${rgb.mode} hue=${rgb.hue} saturation=${rgb.saturation} brightness=${rgb.brightness}",
-            )
+            cancelRealtimeWrite("rgb")
+            sendRgb(rgb)
+        } else {
+            scheduleRealtimeWrite("rgb") { sendRgb(_settings.value.rgb) }
         }
     }
 
-    fun applyRgb() {
-        val rgb = _settings.value.rgb
+    fun applyRgb() = flushRealtimeWrite("rgb") { sendRgb(_settings.value.rgb) }
+
+    private fun sendRgb(rgb: RgbSettings) {
         send(
             listOf(DspProtocol.rgb(rgb)),
             operation = "RGB apply mode=${rgb.mode} hue=${rgb.hue} saturation=${rgb.saturation} brightness=${rgb.brightness}",
@@ -270,6 +322,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyPreset(preset: PresetSnapshot) {
+        cancelRealtimeWrites()
         val current = _settings.value.withSnapshot(preset)
         updateSettings { current }
         val profile = AmpProfiles.byId(current.modelId)
@@ -285,6 +338,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun pushCurrentSettings() {
+        cancelRealtimeWrites()
         val current = _settings.value
         send(
             DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)),
@@ -367,6 +421,38 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun scheduleRealtimeWrite(key: String, action: () -> Unit) {
+        pendingRealtimeActions[key] = action
+        if (realtimeJobs[key]?.isActive == true) return
+        realtimeJobs[key] = viewModelScope.launch {
+            while (true) {
+                delay(120L)
+                val latest = pendingRealtimeActions.remove(key) ?: break
+                latest()
+                if (pendingRealtimeActions[key] == null) break
+            }
+            realtimeJobs.remove(key)
+        }
+    }
+
+    private fun flushRealtimeWrite(key: String, fallback: () -> Unit) {
+        realtimeJobs.remove(key)?.cancel()
+        val latest = pendingRealtimeActions.remove(key)
+        (latest ?: fallback)()
+    }
+
+    private fun cancelRealtimeWrite(key: String) {
+        realtimeJobs.remove(key)?.cancel()
+        pendingRealtimeActions.remove(key)
+    }
+
+    private fun cancelRealtimeWrites() {
+        realtimeJobs.values.forEach(Job::cancel)
+        realtimeJobs.clear()
+        pendingRealtimeActions.clear()
+        pendingGroupChanges.clear()
+    }
+
     private fun send(
         frames: List<ByteArray>,
         presetName: String? = null,
@@ -391,7 +477,12 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 _operationError.value = null
                 if (presetName != null) _presetTransferStatus.value = "Sending $presetName…"
-                bleRepository.writeFrames(frames)
+                writeMutex.withLock {
+                    if (!bleState.value.ready) {
+                        throw IllegalStateException("The amplifier disconnected before queued writes could start.")
+                    }
+                    bleRepository.writeFrames(frames)
+                }
                 if (presetName != null) {
                     _presetTransferStatus.value =
                         "$presetName sent · GATT write callbacks received; amplifier state is unconfirmed."

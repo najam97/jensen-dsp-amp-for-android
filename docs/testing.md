@@ -1,14 +1,16 @@
-# v0.5 test and hardware status
+# v0.6 test and hardware status
 
 ## Automated coverage
 
 The v0.5 project contains unit tests for:
 
 - JLBT version-query frame bytes, including header and sequence.
-- Master volume/mute packet layout.
+- Master volume/mute packet layout and the OEM 0–20 range.
 - Five-band speaker EQ packet bytes and ten-to-five-band interpolation.
 - RGB command encoding.
 - XDA94RB front/rear crossover selector and filter bytes.
+- Supported crossover modes/slopes and filter-only writes that do not retransmit bass boost.
+- EQ response points and the configured full-range/HPF/LPF cutoff behavior.
 - OEM 0–10 output values encoded into both channels of a pair via `0x83` only when every profile output has an explicit local value.
 - Output values are cleared when switching amplifier profiles, so a full vector must be initialized for the selected profile.
 - Missing legacy output levels remain uninitialized; edited levels are retained in presets.
@@ -23,12 +25,23 @@ The v0.5 project contains unit tests for:
 Run from the project root:
 
 ```powershell
-.\gradlew.bat :app:clean :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --console=plain
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --console=plain
 ```
 
-Result: **BUILD SUCCESSFUL**; 31 unit tests, 0 failures, 0 errors, and 0 skipped. Both debug and release variants compiled and packaged. Release APK signing is not configured; the published installable APK is the debug variant signed by the machine's Android debug key.
+Result: **BUILD SUCCESSFUL**; 37 unit tests, 0 failures, 0 errors, and 0 skipped. The v0.6 release APK was built with `ANDROID_RELEASE_USE_DEBUG_KEY=true`, is non-debuggable, and is signed by the same certificate as v0.5. It is update-compatible with v0.5 installations using that local debug key, but it is not production-signed.
+
+| v0.6 artifact detail | Verified value |
+|---|---|
+| Output | `jensen-dsp-amp-android-v0.6-release.apk` |
+| Package / version | `com.bigrzz.xdadsp` / `0.6` (version code 7) |
+| Android API | min 23, target 35 |
+| Size | 7,471,696 bytes |
+| SHA-256 | `F45E879DD767818EE01744DD68F276F914B20088F68138DAE8F592818561A55C` |
+| Signature | Android Debug certificate SHA-256 `382686084AC2A1B81E8B710B9692BD460DD0EA86E1AB7618929531DEF3664C5E`, matching the v0.5 APK |
 
 `adb devices` reported no connected device, so the Compose previews were compiled but not rendered on an emulator/device. No Jensen amplifier was connected.
+
+## Previous v0.5 release artifact and signing
 
 | Artifact detail | Verified value |
 |---|---|

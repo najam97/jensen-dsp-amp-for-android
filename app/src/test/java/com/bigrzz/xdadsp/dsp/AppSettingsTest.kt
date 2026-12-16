@@ -66,4 +66,15 @@ class AppSettingsTest {
         )
         assertEquals(6, edited.withSnapshot(legacySnapshot).group("front")?.outputLevel)
     }
+
+    @Test
+    fun masterSettingsAndPresetsAreClampedToTheOemRange() {
+        val profile = AmpProfiles.byId("XDA94RB")
+        val normalized = AppSettings(master = 40).forProfile(profile)
+        assertEquals(MASTER_VOLUME_MAX, normalized.master)
+        assertEquals(0, AppSettings(master = -1).forProfile(profile).master)
+
+        val oversizedPreset = normalized.snapshot("preset", "Preset", 1).copy(master = 40)
+        assertEquals(MASTER_VOLUME_MAX, normalized.withSnapshot(oversizedPreset).master)
+    }
 }

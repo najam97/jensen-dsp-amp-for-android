@@ -72,6 +72,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,13 +90,16 @@ import com.bigrzz.xdadsp.data.NearbyAmp
 import com.bigrzz.xdadsp.dsp.AmpProfiles
 import com.bigrzz.xdadsp.dsp.AppSettings
 import com.bigrzz.xdadsp.dsp.DspProtocol
+import com.bigrzz.xdadsp.dsp.EqResponse
 import com.bigrzz.xdadsp.dsp.EqPresets
 import com.bigrzz.xdadsp.dsp.GroupSettings
 import com.bigrzz.xdadsp.dsp.HardwareCapabilities
 import com.bigrzz.xdadsp.dsp.HueWheelMath
+import com.bigrzz.xdadsp.dsp.MASTER_VOLUME_MAX
 import com.bigrzz.xdadsp.dsp.PresetSnapshot
 import com.bigrzz.xdadsp.dsp.RgbSettings
 import kotlinx.coroutines.launch
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -443,15 +448,15 @@ private fun SectionTitle(title: String, subtitle: String? = null) {
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+private fun Panel(compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
             content = content,
         )
     }
@@ -556,43 +561,38 @@ private fun MasterPanel(
     onMuteChange: (Boolean) -> Unit,
     status: @Composable () -> Unit,
 ) {
-    Panel {
+    Panel(compact = true) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 "Master",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
             Text(
-                "0–40 · existing command mirrors this value across outputs",
-                style = MaterialTheme.typography.bodySmall,
+                "0–$MASTER_VOLUME_MAX · legacy command mirrors this value across outputs",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Text(
                 "$master",
                 modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
-            Text(
-                "LEVEL",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Slider(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(36.dp),
                 value = master.toFloat(),
                 onValueChange = onMasterChange,
                 onValueChangeFinished = onMasterChangeFinished,
-                valueRange = 0f..40f,
-                steps = 39,
+                valueRange = 0f..MASTER_VOLUME_MAX.toFloat(),
+                steps = MASTER_VOLUME_MAX - 1,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -616,16 +616,16 @@ private fun ActiveProfilePanel(
     connectedName: String?,
     onSelectModel: (String) -> Unit,
 ) {
-    Panel {
+    Panel(compact = true) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 "Active profile",
                 modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
@@ -640,7 +640,7 @@ private fun ActiveProfilePanel(
                 modelId,
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
@@ -678,9 +678,9 @@ private fun ActiveProfilePanel(
             )
             Text(
                 if (profileConfirmed) {
-                    "Profile confirmed. Connection still does not apply saved defaults; each hardware change is explicit."
+                    "Profile confirmed. Saved defaults are not pushed on connection; supported edits auto-send while connected."
                 } else {
-                    "Confirm the correct profile before sending controls. Connection never applies saved defaults."
+                    "Confirm the correct profile before control edits can be sent."
                 },
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -703,7 +703,7 @@ private fun ControlPanelsCompactPreview() {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             MasterPanel(
-                master = 28,
+                master = 18,
                 muted = false,
                 onMasterChange = {},
                 onMasterChangeFinished = {},
@@ -795,10 +795,10 @@ private fun DeviceRow(device: NearbyAmp, viewModel: DspViewModel) {
 private fun TransferStatus(ble: BleUiState) {
     Text(
         when {
-            !ble.ready -> "Local value only until connected and explicitly applied."
-            ble.pendingWrites > 0 -> "Waiting for GATT write callback · not hardware-confirmed."
+            !ble.ready -> "Offline · edits stay local until the amplifier is connected."
+            ble.pendingWrites > 0 -> "Sending latest control values · GATT only, not hardware-confirmed."
             ble.lastWrite != null -> ble.lastWrite
-            else -> "Connected. No control values have been written."
+            else -> "Connected · no current DSP settings readback is supported."
         },
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -840,7 +840,106 @@ private fun EqScreen(settings: AppSettings, viewModel: DspViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        EqResponseGraph(
+            eqGains = settings.eqGains,
+            group = activeGroup,
+            isSub = groupProfile?.isSub == true,
+        )
         GraphicEqPanel(settings, viewModel)
+    }
+}
+
+@Composable
+private fun EqResponseGraph(
+    eqGains: List<Int>,
+    group: GroupSettings,
+    isSub: Boolean,
+) {
+    val points = EqResponse.points(eqGains, isSub)
+    val cutoffHz = EqResponse.cutoffFrequency(group)
+    val minimumHz = 20
+    val maximumHz = if (isSub) 400 else 20000
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val curveColor = MaterialTheme.colorScheme.primary
+    val cutoffColor = MaterialTheme.colorScheme.tertiary
+    Panel(compact = true) {
+        Text("EQ response preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Configured app values · no amplifier readback",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Canvas(Modifier.fillMaxWidth().height(144.dp)) {
+            val left = 8.dp.toPx()
+            val right = size.width - 8.dp.toPx()
+            val top = 8.dp.toPx()
+            val bottom = size.height - 8.dp.toPx()
+            val plotWidth = right - left
+            val plotHeight = bottom - top
+            val logRange = ln(maximumHz.toDouble()) - ln(minimumHz.toDouble())
+            fun xForFrequency(frequencyHz: Int): Float {
+                val fraction = (ln(frequencyHz.toDouble()) - ln(minimumHz.toDouble())) / logRange
+                return left + fraction.toFloat().coerceIn(0f, 1f) * plotWidth
+            }
+            fun yForGain(gainDb: Int): Float =
+                bottom - ((gainDb.coerceIn(-9, 9) + 9) / 18f) * plotHeight
+
+            listOf(-9, 0, 9).forEach { gain ->
+                val y = yForGain(gain)
+                drawLine(
+                    color = gridColor,
+                    start = Offset(left, y),
+                    end = Offset(right, y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            cutoffHz?.let { frequency ->
+                val x = xForFrequency(frequency)
+                drawLine(
+                    color = cutoffColor,
+                    start = Offset(x, top),
+                    end = Offset(x, bottom),
+                    strokeWidth = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                )
+            }
+            val curve = Path()
+            points.forEachIndexed { index, point ->
+                val position = Offset(xForFrequency(point.frequencyHz), yForGain(point.gainDb))
+                if (index == 0) curve.moveTo(position.x, position.y) else curve.lineTo(position.x, position.y)
+            }
+            drawPath(
+                path = curve,
+                color = curveColor,
+                style = Stroke(width = 3.dp.toPx()),
+            )
+            points.forEach { point ->
+                drawCircle(
+                    color = curveColor,
+                    radius = 3.dp.toPx(),
+                    center = Offset(xForFrequency(point.frequencyHz), yForGain(point.gainDb)),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("${minimumHz} Hz", style = MaterialTheme.typography.labelSmall)
+            Text(if (isSub) "100 Hz" else "1 kHz", style = MaterialTheme.typography.labelSmall)
+            Text(if (isSub) "400 Hz" else "20 kHz", style = MaterialTheme.typography.labelSmall)
+        }
+        Text(
+            cutoffHz?.let { "${group.mode.uppercase()} cutoff · ${it} Hz · ${group.slope} dB/oct" }
+                ?: "Full range · no cutoff selected",
+            style = MaterialTheme.typography.labelMedium,
+            color = cutoffColor,
+        )
+        Text(
+            "The curve uses the five EQ gains sent for this output type; the dashed line marks the configured crossover. Filter shape is not simulated.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -880,6 +979,7 @@ private fun GraphicEqPanel(settings: AppSettings, viewModel: DspViewModel) {
                             )
                         }
                         Slider(
+                            modifier = Modifier.fillMaxWidth().height(36.dp),
                             value = settings.eqGains[index].toFloat(),
                             onValueChange = { viewModel.setEqGain(index, it) },
                             onValueChangeFinished = viewModel::applyGraphicEq,
@@ -913,7 +1013,7 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
         settings.group(group.id)?.outputLevel?.let { "${group.channels}=$it" }
     }.joinToString(", ")
     var confirmOutputApply by rememberSaveable { mutableStateOf(false) }
-    val minimum = if (groupProfile?.isSub == true) 32 else 32
+    val minimum = 32
     val maximum = if (groupProfile?.isSub == true) 350 else 320
     ScrollScreen {
         SectionTitle("Crossovers", "Filter settings are selected per output channel group.")
@@ -934,11 +1034,7 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
                         FilterChip(
                             selected = activeGroup.mode == mode,
                             onClick = {
-                                viewModel.patchGroup(
-                                    activeGroup.id,
-                                    activeGroup.copy(mode = mode),
-                                    applyToHardware = true,
-                                )
+                                viewModel.patchGroup(activeGroup.id) { it.copy(mode = mode) }
                             },
                             label = { Text(mode.uppercase()) },
                         )
@@ -951,10 +1047,11 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
                 fontWeight = FontWeight.Bold,
             )
             Slider(
+                modifier = Modifier.fillMaxWidth().height(36.dp),
                 enabled = activeGroup.mode != "full",
                 value = activeGroup.frequency.toFloat(),
-                onValueChange = {
-                    viewModel.patchGroup(activeGroup.id, activeGroup.copy(frequency = it.roundToInt()), false)
+                onValueChange = { value ->
+                    viewModel.patchGroup(activeGroup.id) { it.copy(frequency = value.roundToInt()) }
                 },
                 onValueChangeFinished = { viewModel.applyGroup(activeGroup.id) },
                 valueRange = minimum.toFloat()..maximum.toFloat(),
@@ -964,7 +1061,7 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
                     FilterChip(
                         selected = activeGroup.slope == slope,
                         onClick = {
-                            viewModel.patchGroup(activeGroup.id, activeGroup.copy(slope = slope), true)
+                            viewModel.patchGroup(activeGroup.id) { it.copy(slope = slope) }
                         },
                         label = { Text("$slope dB") },
                     )
@@ -981,8 +1078,8 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
                 }
                 Switch(
                     checked = activeGroup.bassBoost,
-                    onCheckedChange = {
-                        viewModel.patchGroup(activeGroup.id, activeGroup.copy(bassBoost = it), true)
+                    onCheckedChange = { enabled ->
+                        viewModel.patchGroup(activeGroup.id) { group -> group.copy(bassBoost = enabled) }
                     },
                 )
             }
@@ -1030,6 +1127,7 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
                         }
                     } else {
                         Slider(
+                            modifier = Modifier.fillMaxWidth().height(36.dp),
                             enabled = HardwareCapabilities.hasPairOutputLevelCommand,
                             value = group.outputLevel.coerceIn(0, 10).toFloat(),
                             onValueChange = {
@@ -1156,6 +1254,7 @@ private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
             Text("Hue ${rgb.hue}°", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Saturation ${rgb.saturation}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(
+                modifier = Modifier.fillMaxWidth().height(36.dp),
                 value = rgb.saturation.toFloat(),
                 onValueChange = { viewModel.setRgb(rgb.copy(saturation = it.roundToInt()), false) },
                 onValueChangeFinished = viewModel::applyRgb,
@@ -1163,6 +1262,7 @@ private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
             )
             Text("Brightness ${rgb.brightness}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(
+                modifier = Modifier.fillMaxWidth().height(36.dp),
                 value = rgb.brightness.toFloat(),
                 onValueChange = { viewModel.setRgb(rgb.copy(brightness = it.roundToInt()), false) },
                 onValueChangeFinished = viewModel::applyRgb,
@@ -1188,7 +1288,7 @@ private fun HueWheel(
     val hueFinished = rememberUpdatedState(onHueChangeFinished)
     val latestHue = rememberUpdatedState(hue)
     BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val wheelSize = maxWidth.coerceAtMost(232.dp)
+        val wheelSize = maxWidth.coerceAtMost(176.dp)
         Canvas(
             modifier = Modifier
                 .size(wheelSize)
@@ -1242,7 +1342,7 @@ private fun HueWheel(
                     )
                 },
         ) {
-            val ringWidth = size.minDimension * 0.14f
+            val ringWidth = size.minDimension * 0.11f
             val centerX = size.width / 2f
             val centerY = size.height / 2f
             val radius = size.minDimension / 2f - ringWidth / 2f
@@ -1265,7 +1365,7 @@ private fun HueWheel(
         }
         Surface(
             modifier = Modifier
-                .size(wheelSize * 0.32f)
+                .size(wheelSize * 0.4f)
                 .semantics { contentDescription = "Selected light color preview" },
             shape = CircleShape,
             color = previewColor,

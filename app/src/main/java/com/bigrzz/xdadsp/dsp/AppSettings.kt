@@ -2,6 +2,8 @@ package com.bigrzz.xdadsp.dsp
 
 import kotlinx.serialization.Serializable
 
+const val MASTER_VOLUME_MAX = 20
+
 @Serializable
 data class GroupSettings(
     val id: String,
@@ -40,7 +42,7 @@ data class AppSettings(
     val profileConfirmed: Boolean = false,
     val darkTheme: Boolean = true,
     val accentTheme: String = "orange",
-    val master: Int = 24,
+    val master: Int = MASTER_VOLUME_MAX,
     val muted: Boolean = false,
     val eqGains: List<Int> = List(10) { 0 },
     val eqPreset: String = "flat",
@@ -69,7 +71,7 @@ data class AppSettings(
 
     fun withSnapshot(snapshot: PresetSnapshot) = copy(
         modelId = snapshot.modelId,
-        master = snapshot.master,
+        master = snapshot.master.coerceIn(0, MASTER_VOLUME_MAX),
         muted = snapshot.muted,
         eqGains = snapshot.eqGains,
         eqPreset = snapshot.eqPreset,
@@ -92,6 +94,7 @@ data class AppSettings(
         }
         return copy(
             modelId = profile.id,
+            master = master.coerceIn(0, MASTER_VOLUME_MAX),
             profileConfirmed = confirmProfile,
             groups = nextGroups,
             activeGroupId = nextGroups.firstOrNull { it.id == activeGroupId }?.id

@@ -21,8 +21,22 @@ class DspProtocolTest {
     fun masterPacketUsesTheExistingEightBytePayloadAndFourOutputValues() {
         DspProtocol.resetSequence()
         assertEquals(
-            "4A4C425400000001000000000001088318181818180000",
-            DspProtocol.hex(DspProtocol.master(24, false, 4)),
+            "4A4C425400000001000000000001088314141414140000",
+            DspProtocol.hex(DspProtocol.master(20, false, 4)),
+        )
+    }
+
+    @Test
+    fun masterPacketClampsVolumeToOemZeroThroughTwentyRange() {
+        DspProtocol.resetSequence()
+        assertEquals(
+            "4A4C425400000001000000000001088314141400000000",
+            DspProtocol.hex(DspProtocol.master(40, false, 2)),
+        )
+        DspProtocol.resetSequence()
+        assertEquals(
+            "4A4C425400000001000000000001088300000000000000",
+            DspProtocol.hex(DspProtocol.master(-1, false, 2)),
         )
     }
 
@@ -40,7 +54,7 @@ class DspProtocolTest {
         val levels = requireNotNull(DspProtocol.outputLevels(settings, profile))
         assertEquals(listOf(6, 6, 4, 4), levels)
 
-        val expected = "4A4C425400000001000000000001088318060604040000"
+        val expected = "4A4C425400000001000000000001088314060604040000"
         DspProtocol.resetSequence()
         assertEquals(expected, DspProtocol.hex(requireNotNull(DspProtocol.outputLevelsFrame(settings, profile))))
         DspProtocol.resetSequence()
@@ -48,7 +62,7 @@ class DspProtocolTest {
             if (it.id == "rear") it.copy(outputLevel = null) else it
         }), profile))
         assertEquals(
-            "4A4C425400000001000000000001088318181818180000",
+            "4A4C425400000001000000000001088314141414140000",
             DspProtocol.hex(DspProtocol.applySettings(settings, profile).first()),
         )
         assertTrue(HardwareCapabilities.hasPairOutputLevelCommand)
@@ -69,7 +83,7 @@ class DspProtocolTest {
 
         DspProtocol.resetSequence()
         assertEquals(
-            "4A4C4254000000010000000000010883180A0A00000800",
+            "4A4C4254000000010000000000010883140A0A00000800",
             DspProtocol.hex(requireNotNull(DspProtocol.outputLevelsFrame(settings, profile))),
         )
     }
@@ -142,6 +156,38 @@ class DspProtocolTest {
         assertEquals("8C03", DspProtocol.hex(rear[0].copyOfRange(15, 17)))
         assertEquals("8B020050", DspProtocol.hex(front[1].copyOfRange(15, 19)))
         assertEquals("8B040078", DspProtocol.hex(rear[1].copyOfRange(15, 19)))
+    }
+
+    @Test
+    fun crossoverTransitionsEncodeHpfLpfAndFullRangeWithoutBassBoostWrites() {
+        val profile = AmpProfiles.byId("XDA94RB")
+        val hpf = GroupSettings("front", mode = "hpf", frequency = 80, slope = 12)
+        val lpf = hpf.copy(mode = "lpf", frequency = 120, slope = 18)
+        val full = lpf.copy(mode = "full", frequency = 280)
+
+        assertEquals(
+            listOf("8C01", "8B020050"),
+            DspProtocol.crossover(hpf, profile).map { DspProtocol.hex(it.copyOfRange(15, it.size)) },
+        )
+        assertEquals(
+            listOf("8C01", "8B040078"),
+            DspProtocol.crossover(lpf, profile).map { DspProtocol.hex(it.copyOfRange(15, it.size)) },
+        )
+        assertEquals(
+            listOf("8C01", "8B000014"),
+            DspProtocol.crossover(full, profile).map { DspProtocol.hex(it.copyOfRange(15, it.size)) },
+        )
+    }
+
+    @Test
+    fun crossoverRejectsUnsupportedModeOrSlopeInsteadOfSilentlySelectingFullRange() {
+        val profile = AmpProfiles.byId("XDA94RB")
+        assertThrows(IllegalArgumentException::class.java) {
+            DspProtocol.crossover(GroupSettings("front", mode = "invalid"), profile)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DspProtocol.crossover(GroupSettings("front", mode = "hpf", slope = 9), profile)
+        }
     }
 
     @Test

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6
+
+- Corrected master volume to the OEM 0–20 range and clamp persisted/profile values to that range.
+- Added latest-value realtime transmission for master, graphic EQ, crossover/bass boost, and RGB edits after the amplifier profile is confirmed and the BLE connection is ready.
+- Separated crossover-only frames from bass-boost frames so a filter edit no longer retransmits bass boost; crossover types/slopes are validated before encoding.
+- Added an EQ response preview with the configured crossover cutoff and made the master/profile cards, sliders, and RGB wheel more compact.
+- No DSP settings readback is established. Connection still sends identity/version queries only, and GATT callbacks do not confirm DSP acceptance.
+- Physical crossover behavior, persistence, and audible effects remain unverified on an XDA amplifier.
+- See [v0.6 release notes](docs/release-v0.6.md).
+
 ## 0.5
 
 - Added per-output-level controls using the OEM 0–10 steps for mapped channel pairs and single-channel outputs.

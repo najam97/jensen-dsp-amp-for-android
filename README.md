@@ -6,8 +6,8 @@
 
 <p align="center">A native Android Bluetooth controller for Jensen XDA DSP amplifiers.</p>
 
-<p align="center"><strong>Version 0.5</strong> · <a href="LICENSE">Apache-2.0</a></p>
-<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.5">Download the v0.5 APK</a></p>
+<p align="center"><strong>Version 0.6</strong> · <a href="LICENSE">Apache-2.0</a></p>
+<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.6">Download the v0.6 APK</a></p>
 
 > Independent community project. Jensen and XDA names are used only to describe compatibility; this project is not affiliated with or endorsed by Jensen or ASA Electronics.
 
@@ -38,9 +38,9 @@ Profiles and protocol behavior are covered by automated unit tests. No Android d
 
 | Capability | Status |
 |---|---|
-| Master volume and mute | Sent using the existing volume command; volume is clamped to 0-40. A successful Android GATT write callback is transport status, not proof the DSP applied it. |
-| Graphic EQ | Ten app bands are sampled onto the existing five DSP speaker-EQ centers. The encoded DSP gains are clamped to +/-9 dB. This is a shared speaker-EQ write, not separately routed front/rear EQ. Sub-equipped profiles use the existing five sub-EQ centers. |
-| Crossover | HPF, LPF, and full-range selection with the existing filter-type mapping. XDA94RB front and rear crossover settings use protocol channel selectors 1 and 3. |
+| Master volume and mute | OEM 0–20 range using the existing volume command. Supported control edits are sent in realtime while connected after profile confirmation; a successful Android GATT callback is not proof the DSP applied them. |
+| Graphic EQ | Ten app bands are sampled onto the existing five DSP speaker-EQ centers. The encoded DSP gains are clamped to +/-9 dB. This is a shared speaker-EQ write, not separately routed front/rear EQ. The preview shows the app's configured EQ and crossover cutoff, not measured acoustic output. |
+| Crossover | HPF, LPF, and full-range selection with the existing filter-type mapping and validated slopes. XDA94RB front and rear crossover settings use protocol channel selectors 1 and 3. Physical transition behavior remains unverified. |
 | Output levels | OEM-referenced 0–10 steps for mapped channel pairs and single outputs. Values stay local until every output is initialized and an explicit confirmation sends the complete `0x83` output vector; this is not a dB scale. Partial writes and readback are unverified, and XDA94RB persistence/audible effect have not been tested. |
 | Bass boost | On/off only. No user-adjustable boost amount is transferred. |
 | RGB | Existing off, solid, cycle, and breathe flags, with hue-wheel color selection, saturation, and brightness. An RGB animation-speed command is not established. |
@@ -60,7 +60,8 @@ The original repository's EQ view uses one shared `eqGains` array and renders th
 - The app looks for service `AE00`, writes to `AE01`, and enables notifications on `AE02` when the characteristic and descriptor support them.
 - It requests a 64-byte ATT MTU and requires at least 33 bytes before sending the existing unfragmented JLBT frames.
 - GATT writes are serialized, callback-checked, and timed. Errors are surfaced in the app.
-- On connection, the app sends version, firmware, and mode-count query frames only. It does not push saved control defaults automatically.
+- On connection, the app sends version, firmware, and mode-count query frames only. No verified DSP-state readback exists, so the app cannot retrieve all current amplifier settings or safely claim that local values match the hardware.
+- Master, EQ, crossover/bass boost, and RGB edits are sent in realtime while connected and after confirming the amplifier profile. Writes are serialized; Android GATT callbacks report transport status only.
 - Output levels are cleared when changing amplifier profiles. Their dedicated apply action explicitly rewrites every output; ordinary master and preset writes retain the existing master-mirrors-outputs behavior.
 - There is no verified DSP state readback. A GATT callback confirms only Android's transport operation; it does not confirm amplifier acceptance or audible effect.
 
@@ -76,6 +77,8 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 
 The installable debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Gradle signs this debug build with the machine's Android debug key. It is suitable for local installation/testing, not a production release signature. A release-signing key must be managed separately and must never be committed to this repository.
+
+Release signing can be configured from local environment variables. For a production key, set `ANDROID_RELEASE_STORE_FILE`, `ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, and `ANDROID_RELEASE_KEY_PASSWORD`; keep the keystore and credentials outside the repository and never share them in chat. `ANDROID_RELEASE_USE_DEBUG_KEY=true` explicitly signs a release variant with the local Android debug key. Although that variant is non-debuggable, it remains debug-signed and is not a production signing identity.
 
 To install the APK downloaded from Releases, allow your browser or file manager to install unknown apps in Android Settings, open the downloaded APK, and confirm the install. Disable that permission again afterward if it is no longer needed.
 

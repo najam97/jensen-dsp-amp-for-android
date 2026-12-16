@@ -5,16 +5,54 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val releaseSigningValues = listOf(
+    providers.environmentVariable("ANDROID_RELEASE_STORE_FILE").orNull,
+    providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull,
+    providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull,
+    providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull,
+)
+val releaseSigningConfigured = releaseSigningValues.all { !it.isNullOrBlank() }
+val releaseUseDebugKey = providers.environmentVariable("ANDROID_RELEASE_USE_DEBUG_KEY").orNull == "true"
+if (releaseSigningValues.any { it != null } && !releaseSigningConfigured) {
+    throw GradleException("Release signing requires all ANDROID_RELEASE_* environment variables.")
+}
+if (releaseSigningConfigured && releaseUseDebugKey) {
+    throw GradleException("Choose either production release signing or the explicit debug-key release option.")
+}
+
 android {
     namespace = "com.bigrzz.xdadsp"
     compileSdk = 35
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            val (storeFilePath, storePassword, keyAlias, keyPassword) =
+                releaseSigningValues.map { it.orEmpty() }
+            create("release") {
+                storeFile = file(storeFilePath)
+                this.storePassword = storePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (releaseUseDebugKey) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.bigrzz.xdadsp"
         minSdk = 23
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5"
+        versionCode = 7
+        versionName = "0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
