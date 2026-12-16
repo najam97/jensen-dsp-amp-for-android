@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 — diagnostic debug companion
+
+- Adds an opt-in, debug-only diagnostics screen for this app's own GATT traffic; the standard v0.4 APK remains unchanged.
+- Captures timestamped connection/discovery/write/notification/callback/error events, with raw and parsed JLBT frames where valid.
+- Logs stay in a bounded local buffer, Bluetooth addresses are omitted by default, and export/share is user-initiated.
+- This is not a passive BLE sniffer and does not capture Bluetooth LE Explorer or another app's traffic.
+- See [diagnostic build instructions](docs/diagnostic-build-v0.4.1.md).
+
 ## 0.4
 
 - Centered master volume and active-profile controls and reflowed the profile chips for narrow phones.

@@ -11,6 +11,10 @@
 
 > Independent community project. Jensen and XDA names are used only to describe compatibility; this project is not affiliated with or endorsed by Jensen or ASA Electronics.
 
+## Diagnostic debug companion
+
+The separate [v0.4.1 diagnostic build](https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.4.1) is an opt-in debugging companion; the standard app remains v0.4. It records only this app's own BLE operations, keeps logs local until explicitly exported/shared, and is not a passive Bluetooth sniffer. See [diagnostic build instructions](docs/diagnostic-build-v0.4.1.md).
+
 ## What it does
 
 The app is written in Kotlin with Jetpack Compose. It discovers nearby BLE devices, connects to the Jensen DSP GATT service, and sends the protocol-backed controls listed below. App settings and user presets are stored on the device. A left navigation drawer holds Bluetooth connection controls, dark/light mode, accent colors (including Android 12+ Material You), and an app-exit action.

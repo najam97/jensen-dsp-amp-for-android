@@ -2,10 +2,14 @@ package com.bigrzz.xdadsp
 
 import android.app.Application
 import android.bluetooth.BluetoothDevice
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.core.content.FileProvider
 import com.bigrzz.xdadsp.data.AndroidBleRepository
 import com.bigrzz.xdadsp.data.BleUiState
+import com.bigrzz.xdadsp.data.DiagnosticLogger
+import com.bigrzz.xdadsp.data.DiagnosticSnapshot
 import com.bigrzz.xdadsp.data.SettingsStore
 import com.bigrzz.xdadsp.dsp.AmpProfiles
 import com.bigrzz.xdadsp.dsp.AppSettings
@@ -18,12 +22,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
 class DspViewModel(application: Application) : AndroidViewModel(application) {
-    private val bleRepository = AndroidBleRepository(application)
+    private val diagnosticLogger = DiagnosticLogger()
+    private val bleRepository = AndroidBleRepository(application, diagnosticLogger)
     private val settingsStore = SettingsStore(application)
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -37,6 +45,14 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         "No preset has been sent to this amplifier during this session.",
     )
     val presetTransferStatus: StateFlow<String> = _presetTransferStatus.asStateFlow()
+
+    val diagnosticState: StateFlow<DiagnosticSnapshot> = diagnosticLogger.state
+    private val _diagnosticError = MutableStateFlow<String?>(null)
+    val diagnosticError: StateFlow<String?> = _diagnosticError.asStateFlow()
+    private val _diagnosticExportUri = MutableStateFlow<Uri?>(null)
+    val diagnosticExportUri: StateFlow<Uri?> = _diagnosticExportUri.asStateFlow()
+    private val _diagnosticExporting = MutableStateFlow(false)
+    val diagnosticExporting: StateFlow<Boolean> = _diagnosticExporting.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -58,6 +74,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun hasBluetoothPermissions() = bleRepository.hasRequiredPermissions()
 
     fun scan() {
+        diagnosticLogger.record("USER requested BLE scan")
         viewModelScope.launch {
             try {
                 bleRepository.scan()
@@ -71,6 +88,21 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect(device: BluetoothDevice) {
+        if (diagnosticLogger.isCapturing) {
+            diagnosticLogger.recordBluetoothDevice(
+                "USER requested connection",
+                try {
+                    device.name ?: "Bluetooth device"
+                } catch (_: SecurityException) {
+                    "Bluetooth device"
+                },
+                try {
+                    device.address
+                } catch (_: SecurityException) {
+                    null
+                },
+            )
+        }
         viewModelScope.launch {
             try {
                 bleRepository.connect(device)
@@ -90,9 +122,13 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun disconnect() = bleRepository.disconnect()
+    fun disconnect() {
+        diagnosticLogger.record("USER requested disconnect")
+        bleRepository.disconnect()
+    }
 
     fun selectModel(modelId: String) {
+        diagnosticLogger.record("APP profile selected=$modelId")
         val profile = AmpProfiles.byId(modelId)
         updateSettings { it.forProfile(profile) }
     }
@@ -110,7 +146,10 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyMaster() {
         val current = _settings.value
-        send(listOf(DspProtocol.master(current.master, current.muted, AmpProfiles.byId(current.modelId).channelCount)))
+        send(
+            listOf(DspProtocol.master(current.master, current.muted, AmpProfiles.byId(current.modelId).channelCount)),
+            operation = "Master apply value=${current.master} muted=${current.muted}",
+        )
     }
 
     fun setMuted(muted: Boolean) {
@@ -133,6 +172,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         send(
             DspProtocol.graphic(current.eqGains, current.eqPreset, AmpProfiles.byId(current.modelId)),
             presetName,
+            operation = "Graphic EQ apply preset=${presetName ?: current.eqPreset}",
         )
     }
 
@@ -143,6 +183,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectGroup(id: String) {
+        diagnosticLogger.record("USER selected crossover group=$id")
         updateSettings { it.copy(activeGroupId = id) }
     }
 
@@ -158,7 +199,10 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         val profile = AmpProfiles.byId(current.modelId)
         val group = current.group(id) ?: return
         try {
-            send(DspProtocol.group(group, profile))
+            send(
+                DspProtocol.group(group, profile),
+                operation = "Crossover apply group=$id mode=${group.mode} frequencyHz=${group.frequency} slopeDb=${group.slope} bassBoost=${group.bassBoost}",
+            )
         } catch (error: IllegalArgumentException) {
             reportError(error)
         }
@@ -166,11 +210,20 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRgb(rgb: RgbSettings, applyToHardware: Boolean) {
         updateSettings { it.copy(rgb = rgb) }
-        if (applyToHardware) send(listOf(DspProtocol.rgb(rgb)))
+        if (applyToHardware) {
+            send(
+                listOf(DspProtocol.rgb(rgb)),
+                operation = "RGB apply mode=${rgb.mode} hue=${rgb.hue} saturation=${rgb.saturation} brightness=${rgb.brightness}",
+            )
+        }
     }
 
     fun applyRgb() {
-        send(listOf(DspProtocol.rgb(_settings.value.rgb)))
+        val rgb = _settings.value.rgb
+        send(
+            listOf(DspProtocol.rgb(rgb)),
+            operation = "RGB apply mode=${rgb.mode} hue=${rgb.hue} saturation=${rgb.saturation} brightness=${rgb.brightness}",
+        )
     }
 
     fun addPreset(name: String) {
@@ -188,7 +241,11 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun applyPreset(preset: PresetSnapshot) {
         val current = _settings.value.withSnapshot(preset)
         updateSettings { current }
-        send(DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)), preset.name)
+        send(
+            DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)),
+            preset.name,
+            operation = "Preset apply name=${preset.name}",
+        )
     }
 
     fun deletePreset(id: String) = updateSettings { current ->
@@ -197,7 +254,72 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pushCurrentSettings() {
         val current = _settings.value
-        send(DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)))
+        send(
+            DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)),
+            operation = "Explicit apply all current settings",
+        )
+    }
+
+    fun setDiagnosticAddressInclusion(include: Boolean) =
+        diagnosticLogger.setIncludeBluetoothAddress(include)
+
+    fun startDiagnosticCapture() {
+        if (!BuildConfig.DEBUG) return
+        _diagnosticError.value = null
+        diagnosticLogger.startCapture()
+        val link = bleState.value
+        diagnosticLogger.record(
+            "Capture context appVersion=${BuildConfig.VERSION_NAME} androidApi=${android.os.Build.VERSION.SDK_INT} profile=${_settings.value.modelId} linkReady=${link.ready} notificationSubscription=${link.notificationsEnabled}; start capture before connecting to include GATT discovery.",
+        )
+    }
+
+    fun stopDiagnosticCapture() = diagnosticLogger.stopCapture()
+
+    fun clearDiagnosticLog() {
+        diagnosticLogger.clear()
+        _diagnosticError.value = null
+    }
+
+    fun exportDiagnosticLog() {
+        if (!BuildConfig.DEBUG) return
+        if (diagnosticLogger.state.value.capturing) {
+            _diagnosticError.value = "Stop capture before exporting the diagnostic log."
+            return
+        }
+        if (diagnosticLogger.state.value.entries.isEmpty()) {
+            _diagnosticError.value = "There are no captured events to export."
+            return
+        }
+        if (_diagnosticExporting.value) return
+        _diagnosticExporting.value = true
+        _diagnosticError.value = null
+        viewModelScope.launch {
+            try {
+                val application = getApplication<Application>()
+                val file = File(application.cacheDir, "diagnostics/jensen-dsp-diagnostics.txt")
+                withContext(Dispatchers.IO) {
+                    diagnosticLogger.exportTo(file)
+                }
+                _diagnosticExportUri.value = FileProvider.getUriForFile(
+                    application,
+                    "${application.packageName}.fileprovider",
+                    file,
+                )
+            } catch (error: Exception) {
+                _diagnosticError.value =
+                    "Could not export diagnostic log: ${error.message ?: error.javaClass.simpleName}"
+            } finally {
+                _diagnosticExporting.value = false
+            }
+        }
+    }
+
+    fun consumeDiagnosticExport() {
+        _diagnosticExportUri.value = null
+    }
+
+    fun reportDiagnosticExportError(error: String) {
+        _diagnosticError.value = "Could not share diagnostic log: $error"
     }
 
     private fun updateSettings(transform: (AppSettings) -> AppSettings) {
@@ -213,8 +335,13 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun send(frames: List<ByteArray>, presetName: String? = null) {
+    private fun send(
+        frames: List<ByteArray>,
+        presetName: String? = null,
+        operation: String,
+    ) {
         if (frames.isEmpty()) return
+        diagnosticLogger.record("USER action=$operation frames=${frames.size}")
         if (!bleState.value.ready) {
             if (presetName != null) {
                 _presetTransferStatus.value = "$presetName is selected locally; connect to an amplifier to send it."
@@ -250,6 +377,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun reportError(error: Exception) {
         _operationError.value = error.message ?: "DSP operation failed."
+        diagnosticLogger.record("APP error ${error.message ?: error.javaClass.simpleName}")
         android.util.Log.e("DspViewModel", "DSP operation failed", error)
     }
 }

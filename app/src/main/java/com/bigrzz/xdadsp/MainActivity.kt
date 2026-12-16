@@ -1,6 +1,9 @@
 package com.bigrzz.xdadsp
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -56,6 +59,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -180,10 +184,37 @@ private fun DspApp(
     val ble by viewModel.bleState.collectAsStateWithLifecycle()
     val storageError by viewModel.storageError.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
+    val diagnosticError by viewModel.diagnosticError.collectAsStateWithLifecycle()
+    val diagnosticExportUri by viewModel.diagnosticExportUri.collectAsStateWithLifecycle()
+    val diagnosticExporting by viewModel.diagnosticExporting.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableStateOf("Control") }
     val tabs = listOf("Control", "EQ", "Xover", "Lights", "Presets")
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    LaunchedEffect(diagnosticExportUri) {
+        val uri = diagnosticExportUri ?: return@LaunchedEffect
+        try {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Jensen DSP diagnostic log")
+                putExtra(Intent.EXTRA_TEXT, "Diagnostic log attached. It may contain amplifier settings and device information.")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(context.contentResolver, "Diagnostic log", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Share diagnostic log"))
+        } catch (error: ActivityNotFoundException) {
+            viewModel.reportDiagnosticExportError(error.message ?: "No app can share a text file.")
+        } catch (error: SecurityException) {
+            viewModel.reportDiagnosticExportError(error.message ?: "The exported file could not be shared.")
+        } catch (error: Exception) {
+            viewModel.reportDiagnosticExportError(error.message ?: "The diagnostic file could not be shared.")
+        } finally {
+            viewModel.consumeDiagnosticExport()
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -199,6 +230,17 @@ private fun DspApp(
                     SectionTitle("JENSEN DSP", "Connection and app settings")
                     ConnectionPanel(ble, settings, viewModel, startScan)
                     AppearancePanel(settings, viewModel)
+                    if (BuildConfig.DEBUG) {
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                selectedTab = "Diagnostics"
+                                coroutineScope.launch { drawerState.close() }
+                            },
+                        ) {
+                            Text("Diagnostics · debug build")
+                        }
+                    }
                     OutlinedButton(onClick = onQuit, modifier = Modifier.fillMaxWidth()) {
                         Text("Quit app")
                     }
@@ -281,8 +323,99 @@ private fun DspApp(
                     "Xover" -> CrossoverScreen(settings, viewModel)
                     "Lights" -> RgbScreen(settings.rgb, viewModel)
                     "Presets" -> PresetsScreen(settings, viewModel)
+                    "Diagnostics" -> if (BuildConfig.DEBUG) {
+                        DiagnosticsScreen(
+                            error = diagnosticError,
+                            exporting = diagnosticExporting,
+                            viewModel = viewModel,
+                        )
+                    } else {
+                        ControlScreen(settings, ble, viewModel)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsScreen(
+    error: String?,
+    exporting: Boolean,
+    viewModel: DspViewModel,
+) {
+    val snapshot by viewModel.diagnosticState.collectAsStateWithLifecycle()
+    ScrollScreen {
+        SectionTitle("Diagnostics", "Local BLE capture · debug build only")
+        Panel {
+            Text(
+                "Capture is off by default and records only this app's own BLE operations. It cannot sniff BLE traffic from Bluetooth LE Explorer or another app.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Raw GATT payloads can reveal amplifier settings. Bluetooth addresses are omitted unless you explicitly opt in. Logs are held in a bounded memory buffer and are lost when the app closes unless you export/share them.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "For service discovery, start capture before scanning and connecting. Capture does not send commands or change amplifier settings by itself.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Include full Bluetooth address", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Optional privacy-sensitive identifier; off by default.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Switch(
+                    checked = snapshot.includeBluetoothAddress,
+                    onCheckedChange = viewModel::setDiagnosticAddressInclusion,
+                )
+            }
+        }
+        Panel {
+            Text(
+                if (snapshot.capturing) "CAPTURE ACTIVE" else "Capture stopped",
+                color = if (snapshot.capturing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "${snapshot.entries.size} entries · ${snapshot.bytesUsed} bytes buffered" +
+                    if (snapshot.droppedEntries > 0) " · ${snapshot.droppedEntries} older entries dropped at size limit" else "",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (snapshot.capturing) {
+                    Button(onClick = viewModel::stopDiagnosticCapture) { Text("Stop capture") }
+                } else {
+                    Button(onClick = viewModel::startDiagnosticCapture) { Text("Start capture") }
+                }
+                OutlinedButton(onClick = viewModel::clearDiagnosticLog) { Text("Clear log") }
+            }
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !snapshot.capturing && snapshot.entries.isNotEmpty() && !exporting,
+                onClick = viewModel::exportDiagnosticLog,
+            ) {
+                Text(if (exporting) "Preparing text file…" else "Export / share .txt")
+            }
+            if (error != null) NoticeCard(error, isWarning = true)
+        }
+        Panel {
+            SectionTitle("Recent events", "Showing up to 30 newest entries; export includes the full bounded buffer.")
+            Text(
+                snapshot.entries.takeLast(30).joinToString(separator = "\n").ifEmpty {
+                    "No events captured. Start capture before connecting to the amplifier."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
