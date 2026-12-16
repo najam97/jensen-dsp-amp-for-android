@@ -1,0 +1,60 @@
+# BLE protocol and capability notes
+
+## Evidence boundary
+
+This note records the packet format encoded by the staged Android app and compared against the repository's existing `src/lib/bluetooth/protocol.ts` and iOS `ios-app/XDADSP/Jlbt.swift` implementations. It is not a vendor protocol specification. The protocol source provenance and authorization scope remain under review; this document does not grant redistribution rights.
+
+## GATT transport
+
+| Role | UUID |
+|---|---|
+| Service | `0000AE00-0000-1000-8000-00805F9B34FB` |
+| Write characteristic | `0000AE01-0000-1000-8000-00805F9B34FB` |
+| Notification characteristic | `0000AE02-0000-1000-8000-00805F9B34FB` |
+| Client Characteristic Configuration Descriptor | `00002902-0000-1000-8000-00805F9B34FB` |
+
+The Android transport requests ATT MTU 64 and requires a negotiated MTU of at least 33. The largest encoded frame currently used by the app is 30 bytes (15-byte header plus 15-byte EQ payload), so the default ATT payload is insufficient for an unfragmented write. Each frame is sent through a serialized writer and waits for the Android GATT write callback. A callback is not an amplifier-level acknowledgement.
+
+Notifications from AE02 are displayed as raw bytes. No verified parser for DSP state readback exists in the inspected implementations.
+
+## JLBT frame
+
+The frame is a 15-byte header followed by the command payload:
+
+| Byte offsets | Meaning |
+|---|---|
+| 0-3 | ASCII `JLBT` (`4A 4C 42 54`) |
+| 4-7 | Incrementing sequence number, unsigned big-endian; current encoder starts at 1 |
+| 8-12 | Reserved/zero in the compared encoders |
+| 13 | `01` in the compared encoders |
+| 14 | Payload length in bytes |
+| 15 onward | Payload |
+
+Golden frame for the version query: `4A4C4254000000010000000000010180`. It represents sequence 1, a one-byte payload, and opcode `80`.
+
+The Android implementation does not fragment frames. If the required MTU is unavailable, the connection is not marked ready for control writes.
+
+## Commands used by the app
+
+| Opcode | Use | Known payload shape / limits |
+|---|---|---|
+| `80` | Query version | One-byte command payload. |
+| `83` | Master volume/mute | Eight-byte command payload. Master value is limited to 0-40; mute is represented in the high bit. Per-output values follow the existing encoder. |
+| `85` | Query mode count | One-byte command payload. |
+| `88` | EQ family | Subcommand `00` selects a built-in EQ preset; subcommand `01` sends five encoded EQ gains; subcommand `04` toggles bass boost. |
+| `89` | RGB | Existing flags encode off/solid/cycle/breathe; color and brightness are included. No verified animation-speed field is sent. |
+| `8B` | Filter setting | Filter type followed by 16-bit big-endian frequency. Type mapping: HPF `01/02/03`, LPF `04/05/06`; full-range uses type `00` and 20 Hz. |
+| `8C` | Channel selection | Selects the channel/group before filter or sub-EQ commands. |
+| `90` | Query firmware | One-byte command payload. |
+
+## EQ and crossovers
+
+The app exposes ten graphic EQ points at 31, 62, 125, 250, 500, 1,000, 2,000, 4,000, 8,000, and 16,000 Hz. The existing encoder accepts five speaker-EQ points at 63, 240, 1,000, 6,500, and 12,000 Hz. Android interpolates the app values logarithmically to those five centers and clamps encoded gain to +/-9 dB. Profiles with a sub group use the existing sub centers 45, 63, 100, 200, and 320 Hz.
+
+For XDA94RB, the profile routes the front pair CH1/2 to protocol channel selector 1 and the rear pair CH3/4 to selector 3. Those selectors support separate crossover group settings in the app's command model; they are not evidence of independent amplifier/input gain. No gain command is exposed.
+
+The app's six-band parametric EQ is stored locally only. No PEQ transfer packet has been established in the inspected encoders. The documented evidence also does not establish a hardware readback mechanism, remote-bass-level transfer, or RGB speed transfer.
+
+## Connection synchronization
+
+On connection, the app sends only the version, firmware, and mode-count queries. It does not automatically write locally saved defaults. The user must select/confirm the correct model profile before sending controls and explicitly apply a control or the current settings. The transport reports GATT status, not confirmed DSP state.

@@ -1,0 +1,10 @@
+Jensen DSP Amp for Android
+Copyright 2026 najam97 and contributors.
+
+This Android derivative is based in part on Jensen XDA DSP protocol and model work from https://github.com/bigrzz/xda-dsp, authored by @bigrzz. The rights-holder permission for derivative source and binary distribution, with attribution, was relayed by the project owner. That permission specifically allows publication under Apache-2.0, MIT, or another suitable open-source license. The original repository has no declared license; this NOTICE does not change the status of material not included in this derivative.
+
+The Android implementation, documentation, and vector branding were prepared for this project. The README logo and launcher icon were drawn from the artwork reference supplied by the project owner; no upstream logo file is copied.
+
+Third-party runtime and test dependency terms are documented in THIRD_PARTY_NOTICES.md. Those components remain under their respective licenses.
+
+Jensen and XDA are product and model names of their respective owners. They are used to identify compatibility only. This independent project is not affiliated with or endorsed by Jensen or ASA Electronics.
