@@ -3,6 +3,7 @@ package com.bigrzz.xdadsp.dsp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DspProtocolTest {
@@ -87,10 +88,25 @@ class DspProtocolTest {
     }
 
     @Test
+    fun bassBoostEncoderSendsOnlyTheVerifiedOnOffCommand() {
+        val profile = AmpProfiles.byId("XDA94RB")
+        DspProtocol.resetSequence()
+        val off = DspProtocol.group(GroupSettings("front", bassBoost = false), profile)
+        assertEquals("4A4C42540000000300000000000103880400", DspProtocol.hex(off.last()))
+
+        DspProtocol.resetSequence()
+        val on = DspProtocol.group(GroupSettings("front", bassBoost = true), profile)
+        assertEquals("4A4C42540000000300000000000103880401", DspProtocol.hex(on.last()))
+        assertTrue(HardwareCapabilities.hasBassBoostToggle)
+        assertFalse(HardwareCapabilities.hasBassBoostLevelTransfer)
+    }
+
+    @Test
     fun unverifiedFeaturesAreExplicitlyUnsupportedByTheHardwareEncoder() {
         assertFalse(HardwareCapabilities.hasIndependentAmplifierGain)
         assertFalse(HardwareCapabilities.hasIndependentChannelEqTransfer)
         assertFalse(HardwareCapabilities.hasParametricEqTransfer)
+        assertFalse(HardwareCapabilities.hasBassBoostLevelTransfer)
         assertFalse(HardwareCapabilities.hasRemoteBassLevelTransfer)
         assertFalse(HardwareCapabilities.hasRgbSpeedTransfer)
         assertFalse(HardwareCapabilities.hasProtocolReadback)

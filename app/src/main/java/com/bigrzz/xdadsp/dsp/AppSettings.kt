@@ -12,15 +12,6 @@ data class GroupSettings(
 )
 
 @Serializable
-data class PeqBandSettings(
-    val enabled: Boolean,
-    val type: String,
-    val frequency: Int,
-    val gain: Float,
-    val q: Float,
-)
-
-@Serializable
 data class RgbSettings(
     val mode: String = "solid",
     val hue: Int = 8,
@@ -38,7 +29,6 @@ data class PresetSnapshot(
     val eqGains: List<Int>,
     val eqPreset: String,
     val groups: List<GroupSettings>,
-    val peqBands: List<PeqBandSettings>,
     val rgb: RgbSettings,
     val createdAt: Long,
 )
@@ -49,7 +39,6 @@ data class AppSettings(
     val profileConfirmed: Boolean = false,
     val darkTheme: Boolean = true,
     val accentTheme: String = "orange",
-    val eqMode: String = "graphic",
     val master: Int = 24,
     val muted: Boolean = false,
     val eqGains: List<Int> = List(10) { 0 },
@@ -59,7 +48,6 @@ data class AppSettings(
         GroupSettings("rear", "full"),
     ),
     val activeGroupId: String = "front",
-    val peqBands: List<PeqBandSettings> = defaultPeqBands(),
     val rgb: RgbSettings = RgbSettings(),
     val presets: List<PresetSnapshot> = emptyList(),
 ) {
@@ -74,7 +62,6 @@ data class AppSettings(
         eqGains = eqGains,
         eqPreset = eqPreset,
         groups = groups,
-        peqBands = peqBands,
         rgb = rgb,
         createdAt = now,
     )
@@ -87,11 +74,10 @@ data class AppSettings(
         eqPreset = snapshot.eqPreset,
         groups = snapshot.groups,
         activeGroupId = snapshot.groups.firstOrNull()?.id ?: "front",
-        peqBands = snapshot.peqBands,
         rgb = snapshot.rgb,
     )
 
-    fun forProfile(profile: AmpProfile): AppSettings {
+    fun forProfile(profile: AmpProfile, confirmProfile: Boolean = true): AppSettings {
         val groupsById = groups.associateBy { it.id }
         val nextGroups = profile.groups.map { group ->
             groupsById[group.id] ?: GroupSettings(
@@ -101,21 +87,11 @@ data class AppSettings(
         }
         return copy(
             modelId = profile.id,
-            profileConfirmed = true,
+            profileConfirmed = confirmProfile,
             groups = nextGroups,
             activeGroupId = nextGroups.firstOrNull { it.id == activeGroupId }?.id
                 ?: nextGroups.first().id,
-        )
-    }
-
-    companion object {
-        fun defaultPeqBands() = listOf(
-            PeqBandSettings(true, "hpf", 25, 0f, 0.7f),
-            PeqBandSettings(true, "peak", 80, 0f, 1.1f),
-            PeqBandSettings(true, "peak", 250, 0f, 1f),
-            PeqBandSettings(true, "peak", 1000, 0f, 1f),
-            PeqBandSettings(true, "peak", 4000, 0f, 1.2f),
-            PeqBandSettings(true, "hshelf", 10000, 0f, 0.7f),
+            presets = presets.filter { it.modelId in AmpProfiles.supportedIds },
         )
     }
 }

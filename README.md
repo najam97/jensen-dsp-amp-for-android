@@ -6,8 +6,8 @@
 
 <p align="center">A native Android Bluetooth controller for Jensen XDA DSP amplifiers.</p>
 
-<p align="center"><strong>Version 0.2</strong> · <a href="LICENSE">Apache-2.0</a></p>
-<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.2">Download the v0.2 APK</a></p>
+<p align="center"><strong>Version 0.3</strong> · <a href="LICENSE">Apache-2.0</a></p>
+<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.3">Download the v0.3 APK</a></p>
 
 > Independent community project. Jensen and XDA names are used only to describe compatibility; this project is not affiliated with or endorsed by Jensen or ASA Electronics.
 
@@ -19,7 +19,7 @@ The XDA94RB is the primary four-channel profile. Its front and rear crossover gr
 
 ## Amplifier profiles
 
-These are profiles present in the app, not a claim of manufacturer certification or physical validation. The app asks the user to confirm a profile when it cannot identify a known model name.
+Only Jensen XDA profiles are selectable in this release. These are app profiles, not a claim of manufacturer certification or physical validation. The app asks the user to confirm a profile when it cannot identify a known model name. JA and BOA models are not supported.
 
 | Model | App channel groups |
 |---|---|
@@ -27,11 +27,6 @@ These are profiles present in the app, not a claim of manufacturer certification
 | XDA92RB | Front / CH1-2 |
 | **XDA94RB** | **Front / CH1-2; Rear / CH3-4** |
 | XDA95RB | Front / CH1-2; Rear / CH3-4; Sub / CH5 |
-| JA1B | Sub / CH1 |
-| JA2B | Front / CH1-2 |
-| JA4B | Front / CH1-2; Rear / CH3-4 |
-| JA5B | Front / CH1-2; Rear / CH3-4; Sub / CH5 |
-| BOAUNO | Front / CH1-2; Rear / CH3-4 |
 
 Profiles and protocol behavior are covered by automated unit tests. No Android device or Jensen amplifier has been connected for physical validation; all model profiles remain unverified on hardware.
 
@@ -44,11 +39,11 @@ Profiles and protocol behavior are covered by automated unit tests. No Android d
 | Crossover | HPF, LPF, and full-range selection with the existing filter-type mapping. XDA94RB front and rear crossover settings use protocol channel selectors 1 and 3. |
 | Bass boost | On/off only. No user-adjustable boost amount is transferred. |
 | RGB | Existing off, solid, cycle, and breathe flags, with hue-wheel color selection, saturation, and brightness. An RGB animation-speed command is not established. |
-| Parametric EQ | Six bands are stored and editable locally; no PEQ transfer format is present in the inspected protocol encoders. |
+| Parametric EQ | Not included. The inspected encoders do not establish a PEQ transfer format, so v0.3 removes the local-only editor. |
 | Amplifier/input gain | Not implemented. No gain opcode or payload was found in the inspected TypeScript and Swift encoders. Separate crossover channel selectors are not evidence of separate gain controls. |
 | Remote-bass level | Not implemented as a hardware control; no verified transfer command was found. |
 | DSP readback | Not available in the app. AE02 notifications are shown as raw bytes; there is no verified response parser or state mapping. |
-| Presets | Built-in graphic EQ profiles and user snapshots. Applying one sends only verified controls; the UI reports the latest successful GATT write callbacks, not a confirmed active amplifier preset. Local-only PEQ values are not transferred. |
+| Presets | Built-in graphic EQ profiles and user snapshots. Applying one sends only verified controls; the UI reports the latest successful GATT write callbacks, not a confirmed active amplifier preset. |
 
 See [protocol and capability notes](docs/protocol.md) for packet framing and the evidence boundary.
 
@@ -80,7 +75,7 @@ To install the APK downloaded from Releases, allow your browser or file manager 
 
 ## Tests and hardware validation
 
-The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. Version 0.2 passes **14 unit tests**. No emulator is available in the build environment, so Compose UI instrumentation was not run; see [test and hardware status](docs/testing.md).
+The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, XDA-only model and migration checks, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. See [test and hardware status](docs/testing.md) for v0.3 results and artifact details.
 
 Physical acceptance testing remains necessary for BLE discovery, negotiation, command pacing, audible control behavior, each amplifier profile, and disconnect/reconnect behavior. No physical-device results are claimed.
 

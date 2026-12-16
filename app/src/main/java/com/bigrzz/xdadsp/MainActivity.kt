@@ -82,7 +82,6 @@ import com.bigrzz.xdadsp.dsp.EqPresets
 import com.bigrzz.xdadsp.dsp.GroupSettings
 import com.bigrzz.xdadsp.dsp.HardwareCapabilities
 import com.bigrzz.xdadsp.dsp.HueWheelMath
-import com.bigrzz.xdadsp.dsp.PeqBandSettings
 import com.bigrzz.xdadsp.dsp.PresetSnapshot
 import com.bigrzz.xdadsp.dsp.RgbSettings
 import kotlinx.coroutines.launch
@@ -539,23 +538,8 @@ private fun EqScreen(settings: AppSettings, viewModel: DspViewModel) {
     val activeGroup = settings.group(settings.activeGroupId) ?: settings.groups.first()
     val groupProfile = profile.group(activeGroup.id)
     ScrollScreen {
-        SectionTitle("Equalizer", "Choose a graphic or parametric editing view.")
+        SectionTitle("Equalizer", "10-band graphic EQ mapped to the amplifier's documented five-band packet.")
         Panel {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = settings.eqMode == "graphic",
-                    onClick = { viewModel.setEqMode("graphic") },
-                    label = { Text("10-band graphic") },
-                )
-                FilterChip(
-                    selected = settings.eqMode == "parametric",
-                    onClick = { viewModel.setEqMode("parametric") },
-                    label = { Text("6-band parametric") },
-                )
-            }
             Text("Channel-pair crossover context", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -578,16 +562,12 @@ private fun EqScreen(settings: AppSettings, viewModel: DspViewModel) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "This is the crossover saved in the app, not amplifier readback. The verified graphic-EQ command is shared across speaker outputs; selecting a pair changes its crossover context, not independent EQ routing.",
+                "This crossover is the value saved in the app, not amplifier readback. The verified graphic-EQ command is shared across speaker outputs; selecting a pair changes its crossover context, not independent EQ routing.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (settings.eqMode == "graphic") {
-            GraphicEqPanel(settings, viewModel)
-        } else {
-            ParametricEqPanel(settings.peqBands, viewModel)
-        }
+        GraphicEqPanel(settings, viewModel)
     }
 }
 
@@ -648,96 +628,6 @@ private fun GraphicEqPanel(settings: AppSettings, viewModel: DspViewModel) {
         )
     }
 }
-
-@Composable
-private fun ParametricEqPanel(bands: List<PeqBandSettings>, viewModel: DspViewModel) {
-    var selectedBand by rememberSaveable { mutableStateOf(0) }
-    val index = selectedBand.coerceIn(0, (bands.size - 1).coerceAtLeast(0))
-    val band = bands.getOrNull(index)
-    Panel {
-        SectionTitle("6-band parametric EQ", "Local-only · no PEQ transfer command is present in the protocol.")
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            bands.indices.forEach { bandIndex ->
-                FilterChip(
-                    selected = index == bandIndex,
-                    onClick = { selectedBand = bandIndex },
-                    label = { Text("Band ${bandIndex + 1}") },
-                )
-            }
-        }
-        if (band != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Band ${index + 1}", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                Text("Enabled", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                Switch(
-                    checked = band.enabled,
-                    onCheckedChange = { viewModel.patchPeq(index, band.copy(enabled = it)) },
-                )
-            }
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                listOf("peak", "lshelf", "hshelf", "notch", "hpf", "lpf").forEach { type ->
-                    FilterChip(
-                        selected = band.type == type,
-                        onClick = { viewModel.patchPeq(index, band.copy(type = type)) },
-                        label = { Text(type.uppercase()) },
-                    )
-                }
-            }
-            Text(
-                "Frequency ${formatFrequency(band.frequency)}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Slider(
-                value = frequencyToSlider(band.frequency),
-                onValueChange = { viewModel.patchPeq(index, band.copy(frequency = sliderToFrequency(it))) },
-                valueRange = 0f..1f,
-            )
-            if (band.type in listOf("peak", "lshelf", "hshelf", "notch")) {
-                Text(
-                    "Gain ${"%.1f".format(band.gain)} dB",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = band.gain,
-                    onValueChange = { viewModel.patchPeq(index, band.copy(gain = it)) },
-                    valueRange = -15f..15f,
-                )
-                Text(
-                    "Q ${"%.2f".format(band.q)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = band.q,
-                    onValueChange = { viewModel.patchPeq(index, band.copy(q = it)) },
-                    valueRange = 0.3f..8f,
-                )
-            }
-        }
-        Text(
-            "These settings persist on this phone and are included in local presets. They are never represented as applied to the amplifier.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private fun frequencyToSlider(frequency: Int): Float =
-    (kotlin.math.ln(frequency.coerceIn(20, 20000) / 20.0) / kotlin.math.ln(1000.0)).toFloat()
-
-private fun sliderToFrequency(value: Float): Int =
-    (20.0 * kotlin.math.exp(kotlin.math.ln(1000.0) * value.coerceIn(0f, 1f))).roundToInt()
-
-private fun formatFrequency(frequency: Int): String =
-    if (frequency >= 1000) "%.1f kHz".format(frequency / 1000f) else "$frequency Hz"
 
 @Composable
 private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
@@ -804,7 +694,11 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("45 Hz bass boost", fontWeight = FontWeight.SemiBold)
-                    Text("Protocol is on/off; no level value is encoded.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        "The verified hardware packet is on/off only; the upstream 0–12 dB slider value is not encoded.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
                 Switch(
                     checked = activeGroup.bassBoost,
@@ -1017,7 +911,7 @@ private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
                 }
             }
             Text(
-                "The graphic EQ write is shared across speaker outputs. Parametric EQ remains local-only.",
+                "The graphic EQ write is shared across speaker outputs. Parametric EQ is not included because no transfer command is verified.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1032,7 +926,7 @@ private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
             )
         }
         Panel {
-            SectionTitle("Saved on this phone", "Saved presets include local-only PEQ and app crossover selections.")
+            SectionTitle("Saved on this phone", "Presets save supported controls to this phone for explicit hardware writes.")
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -1051,7 +945,7 @@ private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
                 Text("Save current settings")
             }
             Text(
-                "Applying sends only verified controls for the selected profile; local-only PEQ is never reported as transferred.",
+                "Applying sends only verified controls for the selected XDA profile; unavailable protocol features are not reported as transferred.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )

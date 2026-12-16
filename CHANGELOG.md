@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3
+
+- Restricted selectable amplifier profiles to XDA91RB, XDA92RB, XDA94RB, and XDA95RB; JA and BOA profiles are no longer included.
+- Removed the six-band parametric EQ editor because no hardware transfer command is established; old locally saved PEQ values are ignored during settings migration.
+- Kept bass boost as an on/off control only. The verified command is a boolean and does not transfer the upstream numeric boost amount.
+- Added XDA-only profile, removed-model migration, and bass-boost on/off golden tests.
+- Preserved honest synchronization status: GATT write callbacks do not establish amplifier readback or confirm applied state.
+- Updated package version to `0.3` (version code `3`).
+- No physical amplifier testing was performed.
+
 ## 0.2
 
 - Moved Bluetooth scanning, connection, device selection, and disconnect controls into a left-side navigation drawer.

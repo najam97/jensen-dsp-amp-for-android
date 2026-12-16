@@ -55,7 +55,9 @@ The upstream EQ UI keeps one `eqGains` array and uses the selected output group 
 
 For XDA94RB, the profile routes the front pair CH1/2 to protocol channel selector 1 and the rear pair CH3/4 to selector 3 for filter/crossover commands. Those selectors are not evidence of independent EQ routing or amplifier/input gain. No gain command is exposed.
 
-The app's six-band parametric EQ is stored locally only. No PEQ transfer packet has been established in the inspected encoders. Built-in graphic EQ presets issue the shared graphic-EQ write; status reflects GATT callbacks only. The documented evidence also does not establish a hardware readback mechanism, independent pair EQ, amplifier gain, remote-bass-level transfer, or RGB speed transfer.
+The `88 04` bass-boost command carries a single boolean value (`00` off, `01` on). The upstream TypeScript UI shows a 0–12 dB amount in `src/components/app/xover-view.tsx`, but `src/lib/dsp/response.ts` uses that value only for its local response curve; `src/lib/bluetooth/protocol.ts` encodes only the boolean. The iOS `ios-app/XDADSP/Jlbt.swift` encoder likewise sends only on/off. Therefore a 0–10 (or 0–12) dB hardware control is not established by the available source. Android exposes only the verified toggle and does not include a local-only PEQ editor. The documented evidence also does not establish a hardware readback mechanism, independent pair EQ, amplifier gain, remote-bass-level transfer, or RGB speed transfer.
+
+Only XDA91RB, XDA92RB, XDA94RB, and XDA95RB profiles are available in v0.3. JA and BOA profiles were removed. The XDA profile definitions preserve the upstream channel groups; their real-device applicability remains unverified.
 
 ## Connection synchronization
 

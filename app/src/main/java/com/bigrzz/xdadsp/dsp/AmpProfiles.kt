@@ -46,39 +46,11 @@ object AmpProfiles {
             5,
             true,
         ),
-        AmpProfile("JA1B", listOf(sub("sub", "Sub", "CH1", 1)), 1, true),
-        AmpProfile("JA2B", listOf(speaker("front", "Front", "CH1/2", 1)), 2, false),
-        AmpProfile(
-            "JA4B",
-            listOf(
-                speaker("front", "Front", "CH1/2", 1),
-                speaker("rear", "Rear", "CH3/4", 3),
-            ),
-            4,
-            false,
-        ),
-        AmpProfile(
-            "JA5B",
-            listOf(
-                speaker("front", "Front", "CH1/2", 1),
-                speaker("rear", "Rear", "CH3/4", 3),
-                sub("sub", "Sub", "CH5", 5),
-            ),
-            5,
-            true,
-        ),
-        AmpProfile(
-            "BOAUNO",
-            listOf(
-                speaker("front", "Front", "CH1/2", 1),
-                speaker("rear", "Rear", "CH3/4", 3),
-            ),
-            4,
-            false,
-        ),
     )
+    val supportedIds = all.map { it.id }.toSet()
 
-    fun byId(id: String): AmpProfile = all.firstOrNull { it.id == id } ?: all[2]
+    fun byId(id: String): AmpProfile = all.firstOrNull { it.id == id }
+        ?: all.first { it.id == "XDA94RB" }
 
     fun detect(name: String): AmpProfile? =
         all.firstOrNull { name.contains(it.id, ignoreCase = true) }
@@ -89,6 +61,8 @@ object HardwareCapabilities {
     const val hasParametricEqTransfer = false
     const val hasIndependentChannelEqTransfer = false
     const val hasIndependentAmplifierGain = false
+    const val hasBassBoostToggle = true
+    const val hasBassBoostLevelTransfer = false
     const val hasRemoteBassLevelTransfer = false
     const val hasRgbSpeedTransfer = false
 }

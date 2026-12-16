@@ -12,7 +12,6 @@ import com.bigrzz.xdadsp.dsp.AppSettings
 import com.bigrzz.xdadsp.dsp.DspProtocol
 import com.bigrzz.xdadsp.dsp.EqPresets
 import com.bigrzz.xdadsp.dsp.GroupSettings
-import com.bigrzz.xdadsp.dsp.PeqBandSettings
 import com.bigrzz.xdadsp.dsp.PresetSnapshot
 import com.bigrzz.xdadsp.dsp.RgbSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +41,13 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             settingsStore.settings.collect { loaded ->
-                _settings.value = loaded.forProfile(AmpProfiles.byId(loaded.modelId))
+                val profile = AmpProfiles.byId(loaded.modelId)
+                val normalized = loaded.forProfile(
+                    profile,
+                    confirmProfile = loaded.profileConfirmed && loaded.modelId == profile.id,
+                )
+                _settings.value = normalized
+                if (normalized != loaded) updateSettings { normalized }
             }
         }
         viewModelScope.launch {
@@ -97,11 +102,6 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun setAccentTheme(accent: String) {
         if (accent !in setOf("orange", "blue", "teal", "purple", "system")) return
         updateSettings { it.copy(accentTheme = accent) }
-    }
-
-    fun setEqMode(mode: String) {
-        if (mode !in setOf("graphic", "parametric")) return
-        updateSettings { it.copy(eqMode = mode) }
     }
 
     fun setMaster(value: Float) = updateSettings {
@@ -171,10 +171,6 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyRgb() {
         send(listOf(DspProtocol.rgb(_settings.value.rgb)))
-    }
-
-    fun patchPeq(index: Int, band: PeqBandSettings) = updateSettings { current ->
-        current.copy(peqBands = current.peqBands.mapIndexed { i, old -> if (i == index) band else old })
     }
 
     fun addPreset(name: String) {
