@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5
+
+- Added per-output-level controls using the OEM 0–10 steps for mapped channel pairs and single-channel outputs.
+- Output values remain local until every output is initialized for the selected amplifier profile and the user confirms an explicit full-vector `0x83` write; profile changes clear the local output values.
+- Added warnings that the write replaces all channel outputs and that partial-write behavior, device readback, XDA94RB persistence, and audible effect are unverified.
+- See [v0.5 release notes](docs/release-v0.5.md).
+
 ## 0.4.1 — diagnostic debug companion
 
 - Adds an opt-in, debug-only diagnostics screen for this app's own GATT traffic; the standard v0.4 APK remains unchanged.

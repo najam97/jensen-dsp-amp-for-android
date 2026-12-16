@@ -16,6 +16,35 @@ class AmpProfilesTest {
     }
 
     @Test
+    fun profilesMapSpeakerPairsAndSingleChannelOutputsForFullVectors() {
+        assertEquals(listOf(1, 2), AmpProfiles.byId("XDA92RB").group("front")?.outputChannels)
+        val xda94 = AmpProfiles.byId("XDA94RB")
+        assertEquals(listOf(1, 2), xda94.group("front")?.outputChannels)
+        assertEquals(listOf(3, 4), xda94.group("rear")?.outputChannels)
+        val xda95 = AmpProfiles.byId("XDA95RB")
+        assertEquals(listOf(3, 4), xda95.group("rear")?.outputChannels)
+        assertEquals(listOf(1), AmpProfiles.byId("XDA91RB").group("sub")?.outputChannels)
+        assertEquals(listOf(5), xda95.group("sub")?.outputChannels)
+    }
+
+    @Test
+    fun outputLevelsAreRetainedOnlyForTheSameProfile() {
+        val configured = AppSettings(
+            modelId = "XDA94RB",
+            groups = listOf(
+                GroupSettings("front", outputLevel = 6),
+                GroupSettings("rear", outputLevel = 4),
+            ),
+        ).forProfile(AmpProfiles.byId("XDA94RB"))
+
+        assertEquals(6, configured.forProfile(AmpProfiles.byId("XDA94RB")).group("front")?.outputLevel)
+        val switched = configured.forProfile(AmpProfiles.byId("XDA95RB"))
+        assertNull(switched.group("front")?.outputLevel)
+        assertNull(switched.group("rear")?.outputLevel)
+        assertNull(switched.group("sub")?.outputLevel)
+    }
+
+    @Test
     fun removedModelIdsFallBackToUnconfirmedXdaProfileOnMigration() {
         val oldSettings = AppSettings(
             modelId = "JA4B",

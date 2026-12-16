@@ -2,6 +2,7 @@ package com.bigrzz.xdadsp.dsp
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,69 @@ class DspProtocolTest {
             "4A4C425400000001000000000001088318181818180000",
             DspProtocol.hex(DspProtocol.master(24, false, 4)),
         )
+    }
+
+    @Test
+    fun pairOutputLevelsWriteTheSameOemStepToBothChannelsWithoutChangingMaster() {
+        val profile = AmpProfiles.byId("XDA94RB")
+        val settings = AppSettings(
+            master = 24,
+            groups = listOf(
+                GroupSettings("front", outputLevel = 6),
+                GroupSettings("rear", outputLevel = 4),
+            ),
+        ).forProfile(profile)
+
+        val levels = requireNotNull(DspProtocol.outputLevels(settings, profile))
+        assertEquals(listOf(6, 6, 4, 4), levels)
+
+        val expected = "4A4C425400000001000000000001088318060604040000"
+        DspProtocol.resetSequence()
+        assertEquals(expected, DspProtocol.hex(requireNotNull(DspProtocol.outputLevelsFrame(settings, profile))))
+        DspProtocol.resetSequence()
+        assertNull(DspProtocol.outputLevelsFrame(settings.copy(groups = settings.groups.map {
+            if (it.id == "rear") it.copy(outputLevel = null) else it
+        }), profile))
+        assertEquals(
+            "4A4C425400000001000000000001088318181818180000",
+            DspProtocol.hex(DspProtocol.applySettings(settings, profile).first()),
+        )
+        assertTrue(HardwareCapabilities.hasPairOutputLevelCommand)
+    }
+
+    @Test
+    fun allOutputLevelsAreClampedAndIncludeSingleChannelOutputs() {
+        val profile = AmpProfiles.byId("XDA95RB")
+        val settings = AppSettings(
+            modelId = "XDA95RB",
+            master = 24,
+            groups = listOf(
+                GroupSettings("front", outputLevel = 12),
+                GroupSettings("rear", outputLevel = -1),
+                GroupSettings("sub", outputLevel = 8),
+            ),
+        ).forProfile(profile)
+
+        DspProtocol.resetSequence()
+        assertEquals(
+            "4A4C4254000000010000000000010883180A0A00000800",
+            DspProtocol.hex(requireNotNull(DspProtocol.outputLevelsFrame(settings, profile))),
+        )
+    }
+
+    @Test
+    fun outputVectorIsUnavailableUntilEveryChannelHasAnExplicitLevel() {
+        val profile = AmpProfiles.byId("XDA95RB")
+        val settings = AppSettings(
+            groups = listOf(
+                GroupSettings("front", outputLevel = 6),
+                GroupSettings("rear", outputLevel = 4),
+                GroupSettings("sub"),
+            ),
+        ).forProfile(profile)
+
+        assertNull(DspProtocol.outputLevels(settings, profile))
+        assertNull(DspProtocol.outputLevelsFrame(settings, profile))
     }
 
     @Test

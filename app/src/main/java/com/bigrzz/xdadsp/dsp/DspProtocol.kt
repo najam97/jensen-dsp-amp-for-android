@@ -63,13 +63,47 @@ object DspProtocol {
         frame(intArrayOf(OP_MODE_COUNT)),
     )
 
-    fun master(value: Int, muted: Boolean, channels: Int): ByteArray {
+    fun master(value: Int, muted: Boolean, channels: Int): ByteArray =
+        master(value, muted, channels, null)
+
+    private fun master(
+        value: Int,
+        muted: Boolean,
+        channels: Int,
+        outputLevels: List<Int>?,
+    ): ByteArray {
         val packed = (value.coerceIn(0, 40) and 0x7F) or (if (muted) 0x80 else 0)
         val payload = IntArray(8)
         payload[0] = OP_VOLUME
         payload[1] = packed
-        for (index in 0 until min(channels, payload.size - 2)) payload[index + 2] = packed
+        val outputCount = min(channels, payload.size - 2)
+        require(outputLevels == null || outputLevels.size == outputCount) {
+            "The output-level vector must include every encoded channel."
+        }
+        for (index in 0 until outputCount) {
+            val output = outputLevels?.get(index)?.coerceIn(0, 10) ?: value.coerceIn(0, 40)
+            payload[index + 2] = (output and 0x7F) or (if (muted) 0x80 else 0)
+        }
         return frame(payload)
+    }
+
+    fun outputLevels(settings: AppSettings, profile: AmpProfile): List<Int>? {
+        val levelsByChannel = MutableList<Int?>(profile.channelCount) { null }
+        profile.groups.forEach { channelGroup ->
+            val level = settings.group(channelGroup.id)?.outputLevel ?: return@forEach
+            channelGroup.outputChannels.forEach { channel ->
+                val index = channel - 1
+                if (index !in levelsByChannel.indices || levelsByChannel[index] != null) return null
+                levelsByChannel[index] = level.coerceIn(0, 10)
+            }
+        }
+        if (levelsByChannel.any { it == null }) return null
+        return levelsByChannel.map { it ?: return null }
+    }
+
+    fun outputLevelsFrame(settings: AppSettings, profile: AmpProfile): ByteArray? {
+        val levels = outputLevels(settings, profile) ?: return null
+        return master(settings.master, settings.muted, profile.channelCount, levels)
     }
 
     fun graphic(eqGains: List<Int>, presetId: String, profile: AmpProfile): List<ByteArray> {

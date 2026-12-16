@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,6 +53,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -567,7 +569,7 @@ private fun MasterPanel(
                 textAlign = TextAlign.Center,
             )
             Text(
-                "Hardware command · 0–40",
+                "0–40 · existing command mirrors this value across outputs",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -905,6 +907,12 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
     val profile = AmpProfiles.byId(settings.modelId)
     val activeGroup = settings.group(settings.activeGroupId) ?: settings.groups.first()
     val groupProfile = profile.group(activeGroup.id)
+    val outputGroups = profile.groups.filter { it.outputChannels.isNotEmpty() }
+    val outputLevelsReady = DspProtocol.outputLevels(settings, profile) != null
+    val outputSummary = profile.groups.mapNotNull { group ->
+        settings.group(group.id)?.outputLevel?.let { "${group.channels}=$it" }
+    }.joinToString(", ")
+    var confirmOutputApply by rememberSaveable { mutableStateOf(false) }
     val minimum = if (groupProfile?.isSub == true) 32 else 32
     val maximum = if (groupProfile?.isSub == true) 350 else 320
     ScrollScreen {
@@ -979,28 +987,137 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
                 )
             }
         }
-        Panel {
-            SectionTitle(
-                "Channel input gain",
-                if (HardwareCapabilities.hasIndependentAmplifierGain) {
-                    "Hardware-backed"
-                } else {
-                    "Unavailable · no verified gain transfer command."
+        if (outputGroups.isNotEmpty()) {
+            Panel {
+                SectionTitle(
+                    "Output levels",
+                    if (HardwareCapabilities.hasPairOutputLevelCommand) {
+                        "OEM-confirmed 0–10 steps · 0x83 full-vector command"
+                    } else {
+                        "Unavailable · no verified output-level command."
+                    },
+                )
+                outputGroups.forEach { outputGroup ->
+                    val group = settings.group(outputGroup.id) ?: return@forEach
+                    Text(
+                        "${outputGroup.label} · ${outputGroup.channels}",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        group.outputLevel?.toString() ?: "Not initialized",
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (group.outputLevel == null) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (group.outputLevel == null) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            (0..10).forEach { level ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { viewModel.setOutputLevel(outputGroup.id, level) },
+                                    label = { Text("$level") },
+                                )
+                            }
+                        }
+                    } else {
+                        Slider(
+                            enabled = HardwareCapabilities.hasPairOutputLevelCommand,
+                            value = group.outputLevel.coerceIn(0, 10).toFloat(),
+                            onValueChange = {
+                                viewModel.setOutputLevel(outputGroup.id, it.roundToInt())
+                            },
+                            valueRange = 0f..10f,
+                            steps = 9,
+                        )
+                    }
+                }
+                Text(
+                    "Values stay local until explicitly applied. A pair uses the same value for both channels; single-channel outputs must also be initialized. Apply rewrites every output in one 0x83 packet, not only a pair. No partial-write or readback behavior is verified. Physical persistence and audible effect are unverified.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!settings.profileConfirmed) {
+                    Text(
+                        "Select and confirm the amplifier profile before applying output levels.",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Button(
+                    onClick = { confirmOutputApply = true },
+                    enabled = outputLevelsReady && settings.profileConfirmed &&
+                        HardwareCapabilities.hasPairOutputLevelCommand,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Apply all output levels")
+                }
+                if (!outputLevelsReady) {
+                    Text(
+                        "Choose a value for every output channel before applying.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(
+                    "Master and preset writes still use the existing master-mirrors-outputs command; use this full-vector action afterward to restore these configured values.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (!HardwareCapabilities.hasIndependentAmplifierGain) {
+            Panel {
+                SectionTitle("X-OVER input gain", "Not transferred to hardware.")
+                Text(
+                    "The upstream 200 mV–6.0 V input-gain value is local app state only. It is separate from the OEM 0–10 output levels above.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (profile.remoteBass) {
+            Panel {
+                Text(
+                    "Remote bass level is not exposed: no verified level-transfer command is available.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (confirmOutputApply) {
+            AlertDialog(
+                onDismissRequest = { confirmOutputApply = false },
+                title = { Text("Apply all output levels?") },
+                text = {
+                    Text(
+                        "This 0x83 write sends master ${settings.master} and replaces the output level on every channel ($outputSummary), not only the pair you changed. The app cannot read back current hardware values. Continue only if this full vector is intended.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmOutputApply = false
+                            viewModel.applyAllOutputLevels()
+                        },
+                    ) {
+                        Text("Apply all")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmOutputApply = false }) {
+                        Text("Cancel")
+                    }
                 },
             )
-            Text(
-                "The upstream 200 mV–6.0 V slider changes local app state only; the crossover and master packets do not include it.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Sync and Default are not offered for gain: the overall sync path omits it, and no verified gain write/reset command exists.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (profile.remoteBass) {
-                Text("Remote bass level is not exposed: the protocol source contains no verified level-transfer command.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
         }
     }
 }
@@ -1241,7 +1358,7 @@ private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
                 Text("Save current settings")
             }
             Text(
-                "Applying sends only verified controls for the selected XDA profile; unavailable protocol features are not reported as transferred.",
+                "Preset apply uses the existing master command, which mirrors its value across outputs; saved output levels are not transferred there. To send them, initialize every output and use Apply all output levels on Xover.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )

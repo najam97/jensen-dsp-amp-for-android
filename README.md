@@ -6,20 +6,20 @@
 
 <p align="center">A native Android Bluetooth controller for Jensen XDA DSP amplifiers.</p>
 
-<p align="center"><strong>Version 0.4</strong> · <a href="LICENSE">Apache-2.0</a></p>
-<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.4">Download the v0.4 APK</a></p>
+<p align="center"><strong>Version 0.5</strong> · <a href="LICENSE">Apache-2.0</a></p>
+<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.5">Download the v0.5 APK</a></p>
 
 > Independent community project. Jensen and XDA names are used only to describe compatibility; this project is not affiliated with or endorsed by Jensen or ASA Electronics.
 
-## Diagnostic debug companion
+## Previous diagnostic debug companion
 
-The separate [v0.4.1 diagnostic build](https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.4.1) is an opt-in debugging companion; the standard app remains v0.4. It records only this app's own BLE operations, keeps logs local until explicitly exported/shared, and is not a passive Bluetooth sniffer. See [diagnostic build instructions](docs/diagnostic-build-v0.4.1.md).
+The [v0.4.1 diagnostic build](https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.4.1) is an opt-in debugging companion. It records only this app's own BLE operations, keeps logs local until explicitly exported/shared, and is not a passive Bluetooth sniffer. See [diagnostic build instructions](docs/diagnostic-build-v0.4.1.md).
 
 ## What it does
 
 The app is written in Kotlin with Jetpack Compose. It discovers nearby BLE devices, connects to the Jensen DSP GATT service, and sends the protocol-backed controls listed below. App settings and user presets are stored on the device. A left navigation drawer holds Bluetooth connection controls, dark/light mode, accent colors (including Android 12+ Material You), and an app-exit action.
 
-The XDA94RB is the primary four-channel profile. Its front and rear crossover groups select different DSP channels. The app EQ view follows the selected pair's crossover context, but the verified speaker-EQ packet is shared; it does **not** establish independent front/rear EQ routing or amplifier gain.
+The XDA94RB is the primary four-channel profile. Its front and rear crossover groups select different DSP channels. The app EQ view follows the selected pair's crossover context, but the verified speaker-EQ packet is shared; it does **not** establish independent front/rear EQ routing or calibrated amplifier gain. The separate output-level control follows the OEM 0–10 channel-value path, but its physical effect remains unverified.
 
 ## Amplifier profiles
 
@@ -41,6 +41,7 @@ Profiles and protocol behavior are covered by automated unit tests. No Android d
 | Master volume and mute | Sent using the existing volume command; volume is clamped to 0-40. A successful Android GATT write callback is transport status, not proof the DSP applied it. |
 | Graphic EQ | Ten app bands are sampled onto the existing five DSP speaker-EQ centers. The encoded DSP gains are clamped to +/-9 dB. This is a shared speaker-EQ write, not separately routed front/rear EQ. Sub-equipped profiles use the existing five sub-EQ centers. |
 | Crossover | HPF, LPF, and full-range selection with the existing filter-type mapping. XDA94RB front and rear crossover settings use protocol channel selectors 1 and 3. |
+| Output levels | OEM-referenced 0–10 steps for mapped channel pairs and single outputs. Values stay local until every output is initialized and an explicit confirmation sends the complete `0x83` output vector; this is not a dB scale. Partial writes and readback are unverified, and XDA94RB persistence/audible effect have not been tested. |
 | Bass boost | On/off only. No user-adjustable boost amount is transferred. |
 | RGB | Existing off, solid, cycle, and breathe flags, with hue-wheel color selection, saturation, and brightness. An RGB animation-speed command is not established. |
 | Parametric EQ | Not included. The inspected encoders do not establish a PEQ transfer format, so v0.3 removes the local-only editor. |
@@ -60,6 +61,7 @@ The original repository's EQ view uses one shared `eqGains` array and renders th
 - It requests a 64-byte ATT MTU and requires at least 33 bytes before sending the existing unfragmented JLBT frames.
 - GATT writes are serialized, callback-checked, and timed. Errors are surfaced in the app.
 - On connection, the app sends version, firmware, and mode-count query frames only. It does not push saved control defaults automatically.
+- Output levels are cleared when changing amplifier profiles. Their dedicated apply action explicitly rewrites every output; ordinary master and preset writes retain the existing master-mirrors-outputs behavior.
 - There is no verified DSP state readback. A GATT callback confirms only Android's transport operation; it does not confirm amplifier acceptance or audible effect.
 
 ## Build and install
@@ -79,7 +81,7 @@ To install the APK downloaded from Releases, allow your browser or file manager 
 
 ## Tests and hardware validation
 
-The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, XDA-only model and migration checks, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. Compact Compose previews cover the centered control panels at 360 dp and the color bar/wheel at 320 dp. See [test and hardware status](docs/testing.md) for v0.4 results and artifact details.
+The test suite includes JLBT frame and command golden cases, EQ and full output-vector mapping, XDA94RB front/rear crossover-channel selection, XDA-only model and migration checks, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. Compact Compose previews cover the centered control panels at 360 dp and the color bar/wheel at 320 dp. See [test and hardware status](docs/testing.md) for current build and artifact details.
 
 Physical acceptance testing remains necessary for BLE discovery, negotiation, command pacing, audible control behavior, each amplifier profile, and disconnect/reconnect behavior. No physical-device results are claimed.
 

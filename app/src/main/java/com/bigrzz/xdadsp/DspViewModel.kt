@@ -146,8 +146,9 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyMaster() {
         val current = _settings.value
+        val profile = AmpProfiles.byId(current.modelId)
         send(
-            listOf(DspProtocol.master(current.master, current.muted, AmpProfiles.byId(current.modelId).channelCount)),
+            listOf(DspProtocol.master(current.master, current.muted, profile.channelCount)),
             operation = "Master apply value=${current.master} muted=${current.muted}",
         )
     }
@@ -192,6 +193,36 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
             current.copy(groups = current.groups.map { if (it.id == id) patch else it })
         }
         if (applyToHardware) applyGroup(id)
+    }
+
+    fun setOutputLevel(id: String, value: Int) {
+        val profile = AmpProfiles.byId(_settings.value.modelId)
+        if (profile.group(id)?.outputChannels.isNullOrEmpty()) return
+        updateSettings { current ->
+            current.copy(
+                groups = current.groups.map {
+                    if (it.id == id) it.copy(outputLevel = value.coerceIn(0, 10)) else it
+                },
+            )
+        }
+    }
+
+    fun applyAllOutputLevels() {
+        val current = _settings.value
+        if (!current.profileConfirmed) {
+            _operationError.value = "Select and confirm the amplifier profile before applying output levels."
+            return
+        }
+        val profile = AmpProfiles.byId(current.modelId)
+        val frame = DspProtocol.outputLevelsFrame(current, profile)
+        if (frame == null) {
+            _operationError.value = "Choose a 0–10 output level for every channel before applying all outputs."
+            return
+        }
+        send(
+            listOf(frame),
+            operation = "Explicit full output-vector apply channels=${profile.channelCount}",
+        )
     }
 
     fun applyGroup(id: String = _settings.value.activeGroupId) {
@@ -241,8 +272,9 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun applyPreset(preset: PresetSnapshot) {
         val current = _settings.value.withSnapshot(preset)
         updateSettings { current }
+        val profile = AmpProfiles.byId(current.modelId)
         send(
-            DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)),
+            DspProtocol.applySettings(current, profile),
             preset.name,
             operation = "Preset apply name=${preset.name}",
         )

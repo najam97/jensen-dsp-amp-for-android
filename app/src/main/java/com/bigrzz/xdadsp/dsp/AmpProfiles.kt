@@ -6,6 +6,7 @@ data class ChannelGroupProfile(
     val channels: String,
     val isSub: Boolean = false,
     val protocolChannel: Int,
+    val outputChannels: List<Int> = emptyList(),
 )
 
 data class AmpProfile(
@@ -18,20 +19,38 @@ data class AmpProfile(
 }
 
 object AmpProfiles {
-    private fun speaker(id: String, label: String, channels: String, protocolChannel: Int) =
-        ChannelGroupProfile(id, label, channels, protocolChannel = protocolChannel)
+    private fun speaker(
+        id: String,
+        label: String,
+        channels: String,
+        protocolChannel: Int,
+        outputChannels: List<Int>,
+    ) = ChannelGroupProfile(
+        id,
+        label,
+        channels,
+        protocolChannel = protocolChannel,
+        outputChannels = outputChannels,
+    )
 
     private fun sub(id: String, label: String, channels: String, protocolChannel: Int) =
-        ChannelGroupProfile(id, label, channels, isSub = true, protocolChannel = protocolChannel)
+        ChannelGroupProfile(
+            id,
+            label,
+            channels,
+            isSub = true,
+            protocolChannel = protocolChannel,
+            outputChannels = listOf(protocolChannel),
+        )
 
     val all = listOf(
         AmpProfile("XDA91RB", listOf(sub("sub", "Sub", "CH1", 1)), 1, true),
-        AmpProfile("XDA92RB", listOf(speaker("front", "Front", "CH1/2", 1)), 2, false),
+        AmpProfile("XDA92RB", listOf(speaker("front", "Front", "CH1/2", 1, listOf(1, 2))), 2, false),
         AmpProfile(
             "XDA94RB",
             listOf(
-                speaker("front", "Front", "CH1/2", 1),
-                speaker("rear", "Rear", "CH3/4", 3),
+                speaker("front", "Front", "CH1/2", 1, listOf(1, 2)),
+                speaker("rear", "Rear", "CH3/4", 3, listOf(3, 4)),
             ),
             4,
             false,
@@ -39,8 +58,8 @@ object AmpProfiles {
         AmpProfile(
             "XDA95RB",
             listOf(
-                speaker("front", "Front", "CH1/2", 1),
-                speaker("rear", "Rear", "CH3/4", 3),
+                speaker("front", "Front", "CH1/2", 1, listOf(1, 2)),
+                speaker("rear", "Rear", "CH3/4", 3, listOf(3, 4)),
                 sub("sub", "Sub", "CH5", 5),
             ),
             5,
@@ -61,6 +80,7 @@ object HardwareCapabilities {
     const val hasParametricEqTransfer = false
     const val hasIndependentChannelEqTransfer = false
     const val hasIndependentAmplifierGain = false
+    const val hasPairOutputLevelCommand = true
     const val hasBassBoostToggle = true
     const val hasBassBoostLevelTransfer = false
     const val hasRemoteBassLevelTransfer = false

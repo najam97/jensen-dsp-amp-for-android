@@ -9,6 +9,7 @@ data class GroupSettings(
     val frequency: Int = 80,
     val slope: Int = 12,
     val bassBoost: Boolean = false,
+    val outputLevel: Int? = null,
 )
 
 @Serializable
@@ -72,18 +73,22 @@ data class AppSettings(
         muted = snapshot.muted,
         eqGains = snapshot.eqGains,
         eqPreset = snapshot.eqPreset,
-        groups = snapshot.groups,
+        groups = snapshot.groups.map { saved ->
+            saved.copy(outputLevel = saved.outputLevel ?: group(saved.id)?.outputLevel)
+        },
         activeGroupId = snapshot.groups.firstOrNull()?.id ?: "front",
         rgb = snapshot.rgb,
     )
 
     fun forProfile(profile: AmpProfile, confirmProfile: Boolean = true): AppSettings {
         val groupsById = groups.associateBy { it.id }
+        val sameProfile = modelId == profile.id
         val nextGroups = profile.groups.map { group ->
-            groupsById[group.id] ?: GroupSettings(
+            val saved = groupsById[group.id] ?: GroupSettings(
                 id = group.id,
                 mode = if (group.isSub) "lpf" else "full",
             )
+            saved.copy(outputLevel = saved.outputLevel.takeIf { sameProfile })
         }
         return copy(
             modelId = profile.id,
