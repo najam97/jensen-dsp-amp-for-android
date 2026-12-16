@@ -9,9 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -24,11 +28,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -40,14 +49,27 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,18 +77,16 @@ import com.bigrzz.xdadsp.data.BleUiState
 import com.bigrzz.xdadsp.data.NearbyAmp
 import com.bigrzz.xdadsp.dsp.AmpProfiles
 import com.bigrzz.xdadsp.dsp.AppSettings
+import com.bigrzz.xdadsp.dsp.DspProtocol
 import com.bigrzz.xdadsp.dsp.EqPresets
 import com.bigrzz.xdadsp.dsp.GroupSettings
 import com.bigrzz.xdadsp.dsp.HardwareCapabilities
+import com.bigrzz.xdadsp.dsp.HueWheelMath
 import com.bigrzz.xdadsp.dsp.PeqBandSettings
 import com.bigrzz.xdadsp.dsp.PresetSnapshot
 import com.bigrzz.xdadsp.dsp.RgbSettings
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-
-private val JensenOrange = Color(0xFFFF762E)
-private val DeepBackground = Color(0xFF101113)
-private val RaisedSurface = Color(0xFF1A1C20)
-private val MutedText = Color(0xFFAAADB4)
 
 class MainActivity : ComponentActivity() {
     private val viewModel: DspViewModel by viewModels()
@@ -87,8 +107,9 @@ class MainActivity : ComponentActivity() {
                     permissionLauncher.launch(requiredBlePermissions())
                 }
             }
-            JensenTheme {
-                DspApp(viewModel, startScan)
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            JensenTheme(settings.darkTheme, settings.accentTheme) {
+                DspApp(settings, viewModel, startScan, onQuit = { finishAffinity() })
             }
         }
     }
@@ -102,98 +123,162 @@ private fun requiredBlePermissions(): Array<String> =
     }
 
 @Composable
-private fun JensenTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = JensenOrange,
-            onPrimary = Color(0xFF241006),
-            secondary = Color(0xFFFFB184),
-            background = DeepBackground,
-            surface = RaisedSurface,
+private fun JensenTheme(
+    darkTheme: Boolean,
+    accentTheme: String,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val accent = when (accentTheme) {
+        "blue" -> Color(0xFF3569D4)
+        "teal" -> Color(0xFF007F7A)
+        "purple" -> Color(0xFF7652B5)
+        else -> Color(0xFFFF762E)
+    }
+    val dynamicColors = accentTheme == "system" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = when {
+        dynamicColors && darkTheme -> dynamicDarkColorScheme(context)
+        dynamicColors -> dynamicLightColorScheme(context)
+        darkTheme -> darkColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = accent,
+            background = Color(0xFF101113),
+            surface = Color(0xFF1A1C20),
             onSurface = Color(0xFFF4F4F6),
-            onSurfaceVariant = MutedText,
+            onSurfaceVariant = Color(0xFFAAADB4),
             error = Color(0xFFFF6B6B),
-        ),
+        )
+        else -> lightColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = accent,
+            background = Color(0xFFF5F5F7),
+            surface = Color.White,
+            onSurface = Color(0xFF1B1B1F),
+            onSurfaceVariant = Color(0xFF5F6368),
+            error = Color(0xFFB3261E),
+        )
+    }
+    MaterialTheme(
+        colorScheme = colorScheme,
         content = content,
     )
 }
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-private fun DspApp(viewModel: DspViewModel, startScan: () -> Unit) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
+private fun DspApp(
+    settings: AppSettings,
+    viewModel: DspViewModel,
+    startScan: () -> Unit,
+    onQuit: () -> Unit,
+) {
     val ble by viewModel.bleState.collectAsStateWithLifecycle()
     val storageError by viewModel.storageError.collectAsStateWithLifecycle()
     val operationError by viewModel.operationError.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableStateOf("Control") }
     val tabs = listOf("Control", "EQ", "Xover", "Lights", "Presets")
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
 
-    Scaffold(
-        containerColor = DeepBackground,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("JENSEN DSP", fontWeight = FontWeight.Black, color = JensenOrange)
-                        Text(
-                            ble.status,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (ble.ready) Color(0xFF75D69A) else MutedText,
-                            maxLines = 1,
-                        )
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    SectionTitle("JENSEN DSP", "Connection and app settings")
+                    ConnectionPanel(ble, settings, viewModel, startScan)
+                    AppearancePanel(settings, viewModel)
+                    OutlinedButton(onClick = onQuit, modifier = Modifier.fillMaxWidth()) {
+                        Text("Quit app")
                     }
-                },
-                actions = {
-                    Surface(
-                        modifier = Modifier.padding(end = 16.dp),
-                        shape = MaterialTheme.shapes.small,
-                        color = if (ble.ready) Color(0xFF193A2A) else Color(0xFF2A2B30),
-                    ) {
-                        Text(
-                            if (ble.ready) "LINKED" else "OFFLINE",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (ble.ready) Color(0xFF75D69A) else MutedText,
-                        )
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar(containerColor = Color(0xFF17181B)) {
-                tabs.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Text(tab.take(1), fontWeight = FontWeight.Bold) },
-                        label = { Text(tab, maxLines = 1) },
-                    )
                 }
             }
         },
-    ) { insets ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(insets)
-                .padding(horizontal = 16.dp),
-        ) {
-            if (storageError != null) {
-                NoticeCard(storageError!!, isWarning = true)
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
+                            Text("☰", style = MaterialTheme.typography.titleLarge)
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                "JENSEN DSP",
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                ble.status,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (ble.ready) Color(0xFF23834A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    },
+                    actions = {
+                        Surface(
+                            modifier = Modifier.padding(end = 16.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = if (ble.ready) Color(0xFF193A2A) else MaterialTheme.colorScheme.surface,
+                        ) {
+                            Text(
+                                if (ble.ready) "LINKED" else "OFFLINE",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (ble.ready) Color(0xFF75D69A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Text(tab.take(1), fontWeight = FontWeight.Bold) },
+                            label = { Text(tab, maxLines = 1) },
+                        )
+                    }
+                }
             }
-            if (ble.error != null) {
-                NoticeCard(ble.error!!, isWarning = true)
-            }
-            if (operationError != null) {
-                NoticeCard(operationError!!, isWarning = true)
-            }
-            when (selectedTab) {
-                "Control" -> ControlScreen(settings, ble, viewModel, startScan)
-                "EQ" -> EqScreen(settings, viewModel)
-                "Xover" -> CrossoverScreen(settings, viewModel)
-                "Lights" -> RgbScreen(settings.rgb, viewModel)
-                "Presets" -> PresetsScreen(settings, viewModel)
+        ) { insets ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(insets)
+                    .padding(horizontal = 16.dp),
+            ) {
+                if (storageError != null) {
+                    NoticeCard(storageError!!, isWarning = true)
+                }
+                if (ble.error != null) {
+                    NoticeCard(ble.error!!, isWarning = true)
+                }
+                if (operationError != null) {
+                    NoticeCard(operationError!!, isWarning = true)
+                }
+                when (selectedTab) {
+                    "Control" -> ControlScreen(settings, ble, viewModel)
+                    "EQ" -> EqScreen(settings, viewModel)
+                    "Xover" -> CrossoverScreen(settings, viewModel)
+                    "Lights" -> RgbScreen(settings.rgb, viewModel)
+                    "Presets" -> PresetsScreen(settings, viewModel)
+                }
             }
         }
     }
@@ -215,7 +300,7 @@ private fun ScrollScreen(content: @Composable ColumnScope.() -> Unit) {
 private fun SectionTitle(title: String, subtitle: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MutedText)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -223,7 +308,7 @@ private fun SectionTitle(title: String, subtitle: String? = null) {
 private fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = RaisedSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
     ) {
         Column(
@@ -241,14 +326,60 @@ private fun NoticeCard(message: String, isWarning: Boolean = false) {
             .fillMaxWidth()
             .padding(top = 8.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isWarning) Color(0xFF38251E) else Color(0xFF22262C),
+            containerColor = if (isWarning) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
         ),
     ) {
         Text(
             message,
             modifier = Modifier.padding(12.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = if (isWarning) Color(0xFFFFC5A3) else MutedText,
+            color = if (isWarning) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+@Composable
+private fun AppearancePanel(settings: AppSettings, viewModel: DspViewModel) {
+    Panel {
+        SectionTitle("Appearance", "Material 3 · saved on this phone")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (settings.darkTheme) "Dark theme" else "Light theme", fontWeight = FontWeight.SemiBold)
+                Text("Switch between light and dark", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = settings.darkTheme, onCheckedChange = viewModel::setDarkTheme)
+        }
+        Text("Accent color", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                "orange" to "Orange",
+                "blue" to "Blue",
+                "teal" to "Teal",
+                "purple" to "Purple",
+                "system" to "Material You",
+            ).forEach { (value, label) ->
+                FilterChip(
+                    selected = settings.accentTheme == value,
+                    onClick = { viewModel.setAccentTheme(value) },
+                    label = { Text(label) },
+                )
+            }
+        }
+        Text(
+            "Material You uses the device wallpaper palette on Android 12 and newer.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -258,18 +389,16 @@ private fun ControlScreen(
     settings: AppSettings,
     ble: BleUiState,
     viewModel: DspViewModel,
-    startScan: () -> Unit,
 ) {
     ScrollScreen {
-        ConnectionPanel(ble, settings, viewModel, startScan)
         Panel {
             SectionTitle("Master", "Hardware command · 0–40")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${settings.master}", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(10.dp))
-                Text("LEVEL", style = MaterialTheme.typography.labelMedium, color = MutedText)
+                Text("LEVEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
-                Text("Mute", color = MutedText)
+                Text("Mute", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Switch(checked = settings.muted, onCheckedChange = viewModel::setMuted)
             }
             Slider(
@@ -283,13 +412,13 @@ private fun ControlScreen(
         }
         Panel {
             SectionTitle("Active profile", "A profile selects packet channel groups; it is not device readback.")
-            Text(settings.modelId, color = JensenOrange, fontWeight = FontWeight.Bold)
+            Text(settings.modelId, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             val detected = if (ble.ready) AmpProfiles.detect(ble.connectedName.orEmpty()) else null
             if (detected != null) {
                 Text(
                     "Profile matched to connected device name · ${detected.id}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -304,7 +433,7 @@ private fun ControlScreen(
             }
             Text(
                 "Use the detected model when it appears in the Bluetooth name. Otherwise confirm the amplifier model before sending controls.",
-                color = MutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
@@ -313,7 +442,7 @@ private fun ControlScreen(
                 } else {
                     "Confirm the correct profile before sending controls. Connection never applies saved defaults."
                 },
-                color = MutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -345,10 +474,10 @@ private fun ConnectionPanel(
                 if (ble.notificationsEnabled) "AE02 notifications active · payloads shown raw; no DSP readback decoder exists."
                 else "AE01 is writable. AE02 notifications are unavailable; DSP readback is not supported.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (ble.lastNotification != null) {
-                Text("Latest AE02: ${ble.lastNotification}", style = MaterialTheme.typography.labelSmall, color = MutedText)
+                Text("Latest AE02: ${ble.lastNotification}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -361,20 +490,20 @@ private fun ConnectionPanel(
                 Text(
                     "This device name did not identify a supported model. Select the matching profile before applying settings.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = JensenOrange,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             Text(
                 "This is an explicit write. GATT callback success confirms transport only, not DSP acceptance.",
                 style = MaterialTheme.typography.labelSmall,
-                color = MutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else if (ble.devices.isEmpty() && !ble.scanning) {
-            Text("Nearby devices are not connected until selected.", style = MaterialTheme.typography.bodySmall, color = MutedText)
+            Text("Nearby devices are not connected until selected.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ble.devices.forEach { device -> DeviceRow(device, viewModel) }
         if (ble.pendingWrites > 0) {
-            Text("${ble.pendingWrites} GATT write(s) pending", color = JensenOrange, style = MaterialTheme.typography.labelMedium)
+            Text("${ble.pendingWrites} GATT write(s) pending", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -384,7 +513,7 @@ private fun DeviceRow(device: NearbyAmp, viewModel: DspViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(device.name, fontWeight = FontWeight.SemiBold)
-            Text("${device.address} · ${device.rssi} dBm", style = MaterialTheme.typography.labelSmall, color = MutedText)
+            Text("${device.address} · ${device.rssi} dBm", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedButton(onClick = { viewModel.connect(device.device) }) { Text("Connect") }
     }
@@ -400,16 +529,77 @@ private fun TransferStatus(ble: BleUiState) {
             else -> "Connected. No control values have been written."
         },
         style = MaterialTheme.typography.labelSmall,
-        color = MutedText,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
 @Composable
 private fun EqScreen(settings: AppSettings, viewModel: DspViewModel) {
-    val labels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    val profile = AmpProfiles.byId(settings.modelId)
+    val activeGroup = settings.group(settings.activeGroupId) ?: settings.groups.first()
+    val groupProfile = profile.group(activeGroup.id)
     ScrollScreen {
-        SectionTitle("10-band graphic EQ", "Mapped to the DSP's five documented hardware EQ centers.")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Equalizer", "Choose a graphic or parametric editing view.")
+        Panel {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = settings.eqMode == "graphic",
+                    onClick = { viewModel.setEqMode("graphic") },
+                    label = { Text("10-band graphic") },
+                )
+                FilterChip(
+                    selected = settings.eqMode == "parametric",
+                    onClick = { viewModel.setEqMode("parametric") },
+                    label = { Text("6-band parametric") },
+                )
+            }
+            Text("Channel-pair crossover context", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                profile.groups.forEach { group ->
+                    FilterChip(
+                        selected = activeGroup.id == group.id,
+                        onClick = { viewModel.selectGroup(group.id) },
+                        label = { Text("${group.label} · ${group.channels}") },
+                    )
+                }
+            }
+            Text(
+                when {
+                    activeGroup.mode == "full" -> "${groupProfile?.label ?: activeGroup.id}: Full range · no cutoff selected"
+                    else -> "${groupProfile?.label ?: activeGroup.id}: ${activeGroup.mode.uppercase()} ${activeGroup.frequency} Hz · ${activeGroup.slope} dB/oct"
+                },
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "This is the crossover saved in the app, not amplifier readback. The verified graphic-EQ command is shared across speaker outputs; selecting a pair changes its crossover context, not independent EQ routing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (settings.eqMode == "graphic") {
+            GraphicEqPanel(settings, viewModel)
+        } else {
+            ParametricEqPanel(settings.peqBands, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun GraphicEqPanel(settings: AppSettings, viewModel: DspViewModel) {
+    val labels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    Panel {
+        SectionTitle("10-band graphic EQ", "Mapped onto the DSP's documented five hardware EQ centers.")
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             EqPresets.values.forEach { (name, gains) ->
                 FilterChip(
                     selected = settings.eqGains == gains,
@@ -418,86 +608,136 @@ private fun EqScreen(settings: AppSettings, viewModel: DspViewModel) {
                 )
             }
         }
-        Panel {
-            settings.eqGains.forEachIndexed { index, gain ->
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${labels[index]} Hz", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Text("%+d dB".format(gain), color = JensenOrange, fontWeight = FontWeight.Bold)
+        settings.eqGains.indices.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { index ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${labels[index]} Hz", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "%+d dB".format(settings.eqGains[index]),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Slider(
+                            value = settings.eqGains[index].toFloat(),
+                            onValueChange = { viewModel.setEqGain(index, it) },
+                            onValueChangeFinished = viewModel::applyGraphicEq,
+                            valueRange = -9f..9f,
+                            steps = 17,
+                        )
                     }
-                    Slider(
-                        value = gain.toFloat(),
-                        onValueChange = { viewModel.setEqGain(index, it) },
-                        onValueChangeFinished = viewModel::applyGraphicEq,
-                        valueRange = -15f..15f,
-                        steps = 29,
-                    )
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
-            Button(onClick = viewModel::applyGraphicEq, modifier = Modifier.fillMaxWidth()) {
-                Text("Apply graphic EQ")
-            }
-            Text(
-                "The app interpolates these ten local bands onto 63 / 240 / 1,000 / 6,500 / 12,000 Hz and clamps transmitted gains to ±9 dB, matching the existing protocol encoder.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MutedText,
-            )
         }
-        ParametricEqPanel(settings.peqBands, viewModel)
+        Button(onClick = viewModel::applyGraphicEq, modifier = Modifier.fillMaxWidth()) {
+            Text("Apply shared graphic EQ")
+        }
+        Text(
+            "The ten app bands are interpolated to 63 / 240 / 1,000 / 6,500 / 12,000 Hz; transmitted gains are limited to ±9 dB. The inspected command does not route speaker EQ independently to front and rear pairs.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
 private fun ParametricEqPanel(bands: List<PeqBandSettings>, viewModel: DspViewModel) {
+    var selectedBand by rememberSaveable { mutableStateOf(0) }
+    val index = selectedBand.coerceIn(0, (bands.size - 1).coerceAtLeast(0))
+    val band = bands.getOrNull(index)
     Panel {
         SectionTitle("6-band parametric EQ", "Local-only · no PEQ transfer command is present in the protocol.")
-        bands.forEachIndexed { index, band ->
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Band ${index + 1}", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    Text("Enabled", color = MutedText, style = MaterialTheme.typography.labelSmall)
-                    Switch(
-                        checked = band.enabled,
-                        onCheckedChange = { viewModel.patchPeq(index, band.copy(enabled = it)) },
-                    )
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("peak", "lshelf", "hshelf", "notch", "hpf", "lpf").forEach { type ->
-                        FilterChip(
-                            selected = band.type == type,
-                            onClick = { viewModel.patchPeq(index, band.copy(type = type)) },
-                            label = { Text(type.uppercase()) },
-                        )
-                    }
-                }
-                Text("Frequency ${band.frequency} Hz", style = MaterialTheme.typography.labelMedium, color = MutedText)
-                Slider(
-                    value = band.frequency.toFloat(),
-                    onValueChange = { viewModel.patchPeq(index, band.copy(frequency = it.roundToInt())) },
-                    valueRange = 20f..20000f,
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            bands.indices.forEach { bandIndex ->
+                FilterChip(
+                    selected = index == bandIndex,
+                    onClick = { selectedBand = bandIndex },
+                    label = { Text("Band ${bandIndex + 1}") },
                 )
-                if (band.type in listOf("peak", "lshelf", "hshelf", "notch")) {
-                    Text("Gain ${band.gain} dB · Q ${"%.2f".format(band.q)}", style = MaterialTheme.typography.labelMedium, color = MutedText)
-                    Slider(
-                        value = band.gain,
-                        onValueChange = { viewModel.patchPeq(index, band.copy(gain = it)) },
-                        valueRange = -15f..15f,
-                    )
-                    Slider(
-                        value = band.q,
-                        onValueChange = { viewModel.patchPeq(index, band.copy(q = it)) },
-                        valueRange = 0.3f..8f,
+            }
+        }
+        if (band != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Band ${index + 1}", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Text("Enabled", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Switch(
+                    checked = band.enabled,
+                    onCheckedChange = { viewModel.patchPeq(index, band.copy(enabled = it)) },
+                )
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("peak", "lshelf", "hshelf", "notch", "hpf", "lpf").forEach { type ->
+                    FilterChip(
+                        selected = band.type == type,
+                        onClick = { viewModel.patchPeq(index, band.copy(type = type)) },
+                        label = { Text(type.uppercase()) },
                     )
                 }
+            }
+            Text(
+                "Frequency ${formatFrequency(band.frequency)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = frequencyToSlider(band.frequency),
+                onValueChange = { viewModel.patchPeq(index, band.copy(frequency = sliderToFrequency(it))) },
+                valueRange = 0f..1f,
+            )
+            if (band.type in listOf("peak", "lshelf", "hshelf", "notch")) {
+                Text(
+                    "Gain ${"%.1f".format(band.gain)} dB",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = band.gain,
+                    onValueChange = { viewModel.patchPeq(index, band.copy(gain = it)) },
+                    valueRange = -15f..15f,
+                )
+                Text(
+                    "Q ${"%.2f".format(band.q)}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = band.q,
+                    onValueChange = { viewModel.patchPeq(index, band.copy(q = it)) },
+                    valueRange = 0.3f..8f,
+                )
             }
         }
         Text(
             "These settings persist on this phone and are included in local presets. They are never represented as applied to the amplifier.",
             style = MaterialTheme.typography.bodySmall,
-            color = MutedText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
+
+private fun frequencyToSlider(frequency: Int): Float =
+    (kotlin.math.ln(frequency.coerceIn(20, 20000) / 20.0) / kotlin.math.ln(1000.0)).toFloat()
+
+private fun sliderToFrequency(value: Float): Int =
+    (20.0 * kotlin.math.exp(kotlin.math.ln(1000.0) * value.coerceIn(0f, 1f))).roundToInt()
+
+private fun formatFrequency(frequency: Int): String =
+    if (frequency >= 1000) "%.1f kHz".format(frequency / 1000f) else "$frequency Hz"
 
 @Composable
 private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
@@ -538,7 +778,7 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
             Text(
                 if (activeGroup.mode == "full") "Frequency bypass · 20 Hz protocol value"
                 else "Cutoff ${activeGroup.frequency} Hz · ${activeGroup.slope} dB/oct",
-                color = JensenOrange,
+                color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
             )
             Slider(
@@ -564,7 +804,7 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("45 Hz bass boost", fontWeight = FontWeight.SemiBold)
-                    Text("Protocol is on/off; no level value is encoded.", color = MutedText, style = MaterialTheme.typography.labelSmall)
+                    Text("Protocol is on/off; no level value is encoded.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 Switch(
                     checked = activeGroup.bassBoost,
@@ -575,14 +815,28 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
             }
         }
         Panel {
-            SectionTitle("Input gain", "Local-only · no gain command is present in the proven packet encoder.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    SectionTitle("Experimental input gain", "Unavailable · protocol support is unverified.")
+                    Text(
+                        "No gain opcode or payload is present in the inspected encoders. Separate front/rear crossover selectors do not prove independent amplifier gain.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = false,
+                    onCheckedChange = {},
+                    enabled = HardwareCapabilities.hasIndependentAmplifierGain,
+                )
+            }
             Text(
-                "No gain control is offered: the inspected packet encoders contain no gain command. Separate front/rear crossover selection does not prove separate amplifier gain support.",
-                color = MutedText,
+                "The control remains disabled and sends nothing. It will only be enabled when a verified hardware command is available.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
             if (profile.remoteBass) {
-                Text("Remote bass level is not exposed: the protocol source contains no verified level-transfer command.", color = MutedText, style = MaterialTheme.typography.bodySmall)
+                Text("Remote bass level is not exposed: the protocol source contains no verified level-transfer command.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -590,8 +844,10 @@ private fun CrossoverScreen(settings: AppSettings, viewModel: DspViewModel) {
 
 @Composable
 private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
+    val (red, green, blue) = DspProtocol.rgbComponents(rgb)
+    val selectedColor = Color(red / 255f, green / 255f, blue / 255f)
     ScrollScreen {
-        SectionTitle("RGB illumination", "Solid / cycle / breathe and color values use the existing RGB command.")
+        SectionTitle("RGB illumination", "Choose a color and fine-tune its saturation and brightness.")
         Panel {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("off", "solid", "cycle", "breathe").forEach { mode ->
@@ -602,43 +858,140 @@ private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
                     )
                 }
             }
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(70.dp),
-                color = if (rgb.mode == "off") Color(0xFF26272B) else Color(
-                    android.graphics.Color.HSVToColor(
-                        floatArrayOf(
-                            rgb.hue.toFloat(),
-                            rgb.saturation / 100f,
-                            rgb.brightness / 100f,
-                        ),
-                    ),
-                ),
-                shape = MaterialTheme.shapes.medium,
-            ) {}
-            Text("Hue ${rgb.hue}°", color = MutedText)
-            Slider(
-                value = rgb.hue.toFloat(),
-                onValueChange = { viewModel.setRgb(rgb.copy(hue = it.roundToInt()), false) },
-                onValueChangeFinished = viewModel::applyRgb,
-                valueRange = 0f..359f,
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    color = if (rgb.mode == "off") MaterialTheme.colorScheme.surfaceVariant else selectedColor,
+                    shape = MaterialTheme.shapes.medium,
+                ) {}
+            }
+            HueWheel(
+                hue = rgb.hue,
+                onHueChange = { hue -> viewModel.setRgb(rgb.copy(hue = hue), false) },
+                onHueChangeFinished = viewModel::applyRgb,
             )
-            Text("Saturation ${rgb.saturation}%", color = MutedText)
+            Text("Hue ${rgb.hue}°", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Saturation ${rgb.saturation}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(
                 value = rgb.saturation.toFloat(),
                 onValueChange = { viewModel.setRgb(rgb.copy(saturation = it.roundToInt()), false) },
                 onValueChangeFinished = viewModel::applyRgb,
                 valueRange = 0f..100f,
             )
-            Text("Brightness ${rgb.brightness}%", color = MutedText)
+            Text("Brightness ${rgb.brightness}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Slider(
                 value = rgb.brightness.toFloat(),
                 onValueChange = { viewModel.setRgb(rgb.copy(brightness = it.roundToInt()), false) },
                 onValueChangeFinished = viewModel::applyRgb,
                 valueRange = 5f..100f,
             )
-            Text("RGB animation speed is not sent by the known command and is not offered as a hardware control.", color = MutedText, style = MaterialTheme.typography.bodySmall)
+            Text(
+                "The hue wheel changes color only. Off / solid / cycle / breathe, color and brightness are supported by the known command; animation speed is not sent.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HueWheel(
+    hue: Int,
+    onHueChange: (Int) -> Unit,
+    onHueChangeFinished: () -> Unit,
+) {
+    val hueChanged = rememberUpdatedState(onHueChange)
+    val hueFinished = rememberUpdatedState(onHueChangeFinished)
+    val latestHue = rememberUpdatedState(hue)
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .size(260.dp)
+                .semantics {
+                    contentDescription = "RGB hue wheel"
+                    stateDescription = "$hue degrees"
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { position ->
+                        hueChanged.value(
+                            HueWheelMath.hueAt(
+                                position.x,
+                                position.y,
+                                size.width / 2f,
+                                size.height / 2f,
+                                minOf(size.width, size.height) * 0.25f,
+                                latestHue.value,
+                            ),
+                        )
+                        hueFinished.value()
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { position ->
+                            hueChanged.value(
+                                HueWheelMath.hueAt(
+                                    position.x,
+                                    position.y,
+                                    size.width / 2f,
+                                    size.height / 2f,
+                                    minOf(size.width, size.height) * 0.25f,
+                                    latestHue.value,
+                                ),
+                            )
+                        },
+                        onDragEnd = { hueFinished.value() },
+                        onDrag = { change, _ ->
+                            hueChanged.value(
+                                HueWheelMath.hueAt(
+                                    change.position.x,
+                                    change.position.y,
+                                    size.width / 2f,
+                                    size.height / 2f,
+                                    minOf(size.width, size.height) * 0.25f,
+                                    latestHue.value,
+                                ),
+                            )
+                            change.consume()
+                        },
+                    )
+                },
+        ) {
+            val ringWidth = size.minDimension * 0.14f
+            val centerX = size.width / 2f
+            val centerY = size.height / 2f
+            val radius = size.minDimension / 2f - ringWidth / 2f
+            for (degree in 0 until 360 step 2) {
+                drawArc(
+                    color = Color.hsv(degree.toFloat(), 1f, 1f),
+                    startAngle = degree - 90f,
+                    sweepAngle = 3f,
+                    useCenter = false,
+                    style = Stroke(width = ringWidth),
+                )
+            }
+            val angle = Math.toRadians((hue - 90).toDouble())
+            val marker = Offset(
+                centerX + kotlin.math.cos(angle).toFloat() * radius,
+                centerY + kotlin.math.sin(angle).toFloat() * radius,
+            )
+            drawCircle(Color.White, radius = ringWidth * 0.39f, center = marker)
+            drawCircle(Color.hsv(hue.toFloat(), 1f, 1f), radius = ringWidth * 0.25f, center = marker)
+        }
+        Surface(
+            modifier = Modifier.size(104.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 3.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("HUE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${hue}°", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -646,9 +999,40 @@ private fun RgbScreen(rgb: RgbSettings, viewModel: DspViewModel) {
 @Composable
 private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
+    val transferStatus by viewModel.presetTransferStatus.collectAsStateWithLifecycle()
     ScrollScreen {
-        SectionTitle("Local presets", "Saved to this phone · applying one is an explicit hardware write.")
+        SectionTitle("Presets", "Built-in EQ profiles and presets saved on this phone.")
         Panel {
+            SectionTitle("Built-in EQ presets", "Selecting one updates the shared 10-band graphic EQ.")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                EqPresets.values.forEach { (presetName, gains) ->
+                    FilterChip(
+                        selected = settings.eqGains == gains,
+                        onClick = { viewModel.applyEqPreset(presetName) },
+                        label = { Text(presetName) },
+                    )
+                }
+            }
+            Text(
+                "The graphic EQ write is shared across speaker outputs. Parametric EQ remains local-only.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Panel {
+            SectionTitle("Most recent preset write")
+            Text(transferStatus, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "The amplifier has no decoded state readback in this app. A successful GATT callback is not confirmation that the preset is active on the amplifier.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Panel {
+            SectionTitle("Saved on this phone", "Saved presets include local-only PEQ and app crossover selections.")
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -666,7 +1050,11 @@ private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
             ) {
                 Text("Save current settings")
             }
-            Text("Only the profile's supported commands are sent. PEQ remains local-only; unsupported gain is not offered.", color = MutedText, style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Applying sends only verified controls for the selected profile; local-only PEQ is never reported as transferred.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         settings.presets.forEach { preset ->
             PresetRow(preset, settings.modelId, viewModel)
@@ -675,7 +1063,7 @@ private fun PresetsScreen(settings: AppSettings, viewModel: DspViewModel) {
             SectionTitle("Hardware confirmation")
             Text(
                 "The existing protocol has no decoded state readback. A successful write callback is transport evidence only; app settings cannot be reconciled against actual DSP values after reconnect.",
-                color = MutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -688,7 +1076,7 @@ private fun PresetRow(preset: PresetSnapshot, selectedModelId: String, viewModel
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(preset.name, fontWeight = FontWeight.Bold)
-                Text("${preset.modelId} · saved on phone", style = MaterialTheme.typography.labelSmall, color = MutedText)
+                Text("${preset.modelId} · saved on phone", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             OutlinedButton(
                 onClick = { viewModel.deletePreset(preset.id) },

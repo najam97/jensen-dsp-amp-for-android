@@ -47,6 +47,9 @@ data class PresetSnapshot(
 data class AppSettings(
     val modelId: String = "XDA94RB",
     val profileConfirmed: Boolean = false,
+    val darkTheme: Boolean = true,
+    val accentTheme: String = "orange",
+    val eqMode: String = "graphic",
     val master: Int = 24,
     val muted: Boolean = false,
     val eqGains: List<Int> = List(10) { 0 },

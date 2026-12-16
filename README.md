@@ -6,16 +6,16 @@
 
 <p align="center">A native Android Bluetooth controller for Jensen XDA DSP amplifiers.</p>
 
-<p align="center"><strong>Version 0.1</strong> · <a href="LICENSE">Apache-2.0</a></p>
-<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.1">Download the v0.1 APK</a></p>
+<p align="center"><strong>Version 0.2</strong> · <a href="LICENSE">Apache-2.0</a></p>
+<p align="center"><a href="https://github.com/najam97/jensen-dsp-amp-for-android/releases/tag/v0.2">Download the v0.2 APK</a></p>
 
 > Independent community project. Jensen and XDA names are used only to describe compatibility; this project is not affiliated with or endorsed by Jensen or ASA Electronics.
 
 ## What it does
 
-The app is written in Kotlin with Jetpack Compose. It discovers nearby BLE devices, connects to the Jensen DSP GATT service, and sends the protocol-backed controls listed below. App settings and user presets are stored on the device.
+The app is written in Kotlin with Jetpack Compose. It discovers nearby BLE devices, connects to the Jensen DSP GATT service, and sends the protocol-backed controls listed below. App settings and user presets are stored on the device. A left navigation drawer holds Bluetooth connection controls, dark/light mode, accent colors (including Android 12+ Material You), and an app-exit action.
 
-The XDA94RB is the primary four-channel profile. Its front and rear crossover groups select different DSP channels. This does **not** establish or provide independent front/rear amplifier gain.
+The XDA94RB is the primary four-channel profile. Its front and rear crossover groups select different DSP channels. The app EQ view follows the selected pair's crossover context, but the verified speaker-EQ packet is shared; it does **not** establish independent front/rear EQ routing or amplifier gain.
 
 ## Amplifier profiles
 
@@ -40,17 +40,19 @@ Profiles and protocol behavior are covered by automated unit tests. No Android d
 | Capability | Status |
 |---|---|
 | Master volume and mute | Sent using the existing volume command; volume is clamped to 0-40. A successful Android GATT write callback is transport status, not proof the DSP applied it. |
-| Graphic EQ | Ten app bands are sampled onto the existing five DSP speaker-EQ centers. The encoded DSP gains are clamped to +/-9 dB. Sub-equipped profiles use the existing five sub-EQ centers. |
+| Graphic EQ | Ten app bands are sampled onto the existing five DSP speaker-EQ centers. The encoded DSP gains are clamped to +/-9 dB. This is a shared speaker-EQ write, not separately routed front/rear EQ. Sub-equipped profiles use the existing five sub-EQ centers. |
 | Crossover | HPF, LPF, and full-range selection with the existing filter-type mapping. XDA94RB front and rear crossover settings use protocol channel selectors 1 and 3. |
 | Bass boost | On/off only. No user-adjustable boost amount is transferred. |
-| RGB | Existing off, solid, cycle, and breathe flags, with color and brightness. An RGB animation-speed command is not established. |
+| RGB | Existing off, solid, cycle, and breathe flags, with hue-wheel color selection, saturation, and brightness. An RGB animation-speed command is not established. |
 | Parametric EQ | Six bands are stored and editable locally; no PEQ transfer format is present in the inspected protocol encoders. |
 | Amplifier/input gain | Not implemented. No gain opcode or payload was found in the inspected TypeScript and Swift encoders. Separate crossover channel selectors are not evidence of separate gain controls. |
 | Remote-bass level | Not implemented as a hardware control; no verified transfer command was found. |
 | DSP readback | Not available in the app. AE02 notifications are shown as raw bytes; there is no verified response parser or state mapping. |
-| Presets | Saved locally. Applying one explicitly sends only controls supported by the current encoder; local-only PEQ values are not transferred. |
+| Presets | Built-in graphic EQ profiles and user snapshots. Applying one sends only verified controls; the UI reports the latest successful GATT write callbacks, not a confirmed active amplifier preset. Local-only PEQ values are not transferred. |
 
 See [protocol and capability notes](docs/protocol.md) for packet framing and the evidence boundary.
+
+The original repository's EQ view uses one shared `eqGains` array and renders the selected channel group's crossover context on its response curve. The inspected command encoder does not demonstrate separate speaker-EQ writes per channel pair. This release intentionally keeps that limitation explicit instead of claiming unsupported independent routing.
 
 ## Bluetooth and synchronization
 
@@ -78,7 +80,7 @@ To install the APK downloaded from Releases, allow your browser or file manager 
 
 ## Tests and hardware validation
 
-The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, unsupported-capability assertions, and serialized BLE-writer behavior. The staged build passed **10 unit tests**; see [test and hardware status](docs/testing.md).
+The test suite includes JLBT frame and command golden cases, EQ mapping, XDA94RB front/rear crossover-channel selection, unsupported-capability assertions, hue-wheel geometry, settings migration defaults, and serialized BLE-writer behavior. Version 0.2 passes **14 unit tests**. No emulator is available in the build environment, so Compose UI instrumentation was not run; see [test and hardware status](docs/testing.md).
 
 Physical acceptance testing remains necessary for BLE discovery, negotiation, command pacing, audible control behavior, each amplifier profile, and disconnect/reconnect behavior. No physical-device results are claimed.
 

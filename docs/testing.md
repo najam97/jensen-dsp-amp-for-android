@@ -10,32 +10,33 @@ The staged project contains unit tests for:
 - RGB command encoding.
 - XDA94RB front/rear crossover selector and filter bytes.
 - Rejection of a channel group absent from the selected profile.
-- Explicitly unsupported gain, PEQ transfer, remote-bass-level transfer, RGB speed, and protocol readback.
+- Explicitly unsupported gain, independent pair EQ, PEQ transfer, remote-bass-level transfer, RGB speed, and protocol readback.
+- Hue-wheel cardinal directions/range and migration defaults for v0.1 saved settings.
 - Serialized BLE writer ordering and error propagation.
 
 Command run from the project root:
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --console=plain
+.\gradlew.bat :app:clean :app:testDebugUnitTest :app:assembleDebug --console=plain
 ```
 
-Result: **BUILD SUCCESSFUL**; 10 tests, 0 failures, 0 errors, and 0 skipped. The APK includes the new adaptive launcher icon and legal-notice assets.
+Version 0.2 result: **BUILD SUCCESSFUL**; 14 unit tests, 0 failures, 0 errors, and 0 skipped. The generated APK includes the existing adaptive launcher icon and legal-notice assets. No Android emulator was installed and `adb devices` reported no connected device, so UI instrumentation could not be run in this environment.
 
 | Artifact detail | Verified value |
 |---|---|
 | Output | `app/build/outputs/apk/debug/app-debug.apk` |
-| Package / version | `com.bigrzz.xdadsp` / `0.1` (version code 1) |
+| Package / version | `com.bigrzz.xdadsp` / `0.2` (version code 2) |
 | Android API | min 23, target 35 |
-| Size | 9,929,209 bytes |
-| SHA-256 | `D380339E41817E9B9590897BB0F16BA343003757E976E4ECF791E1E4F2589F6F` |
-| Signature | APK Signature v1 and v2 verify; signer is Android Debug, certificate SHA-256 `382686084AC2A1B81E8B710B9692BD460DD0EA86E1AB7618929531DEF3664C5E` |
+| Size | 9,961,976 bytes |
+| SHA-256 | `36946040C99B0FFDF41AC2381BCF0860100AE6D373B48916BBB9F842D9C33AC8` |
+| Signature | Android Debug certificate SHA-256 `382686084AC2A1B81E8B710B9692BD460DD0EA86E1AB7618929531DEF3664C5E`, matching the v0.1 release APK |
 | Launcher icon | `aapt` confirmed the adaptive icon resource is the packaged application icon |
 
-This is a **debug-signed, debuggable APK**, not a production or Play Store signing build. It uses the machine's existing Android debug keystore at `%USERPROFILE%\.android\debug.keystore`; that key remains local and was not added to the staged project. Future debug APKs made with that same keystore can update this installation; builds on other machines will use a different key unless the owner manages a release keystore separately. No release keystore or private signing key was created or committed.
+This is a **debug-signed, debuggable APK**, not a production or Play Store signing build. It uses the machine's existing Android debug keystore at `%USERPROFILE%\.android\debug.keystore`; that key remains local and was not added to the staged project. The v0.2 APK certificate was verified and matches v0.1, so it can update v0.1 installations signed with that key. Builds on other machines use a different debug key unless the owner manages a release keystore separately. No release keystore or private signing key was created or committed.
 
 ## Physical validation
 
-No Android phone/tablet or Jensen amplifier was connected during this staging build. No physical-device validation is claimed for any profile, including XDA94RB.
+No Android phone/tablet or Jensen amplifier was connected during this build. No physical-device validation is claimed for any profile, including XDA94RB.
 
 Still required on real hardware:
 

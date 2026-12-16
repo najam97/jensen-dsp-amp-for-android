@@ -34,6 +34,10 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     val storageError: StateFlow<String?> = _storageError.asStateFlow()
     private val _operationError = MutableStateFlow<String?>(null)
     val operationError: StateFlow<String?> = _operationError.asStateFlow()
+    private val _presetTransferStatus = MutableStateFlow(
+        "No preset has been sent to this amplifier during this session.",
+    )
+    val presetTransferStatus: StateFlow<String> = _presetTransferStatus.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -88,6 +92,18 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.forProfile(profile) }
     }
 
+    fun setDarkTheme(enabled: Boolean) = updateSettings { it.copy(darkTheme = enabled) }
+
+    fun setAccentTheme(accent: String) {
+        if (accent !in setOf("orange", "blue", "teal", "purple", "system")) return
+        updateSettings { it.copy(accentTheme = accent) }
+    }
+
+    fun setEqMode(mode: String) {
+        if (mode !in setOf("graphic", "parametric")) return
+        updateSettings { it.copy(eqMode = mode) }
+    }
+
     fun setMaster(value: Float) = updateSettings {
         it.copy(master = value.roundToInt().coerceIn(0, 40))
     }
@@ -109,14 +125,21 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyGraphicEq() {
+        applyGraphicEq(presetName = null)
+    }
+
+    private fun applyGraphicEq(presetName: String?) {
         val current = _settings.value
-        send(DspProtocol.graphic(current.eqGains, current.eqPreset, AmpProfiles.byId(current.modelId)))
+        send(
+            DspProtocol.graphic(current.eqGains, current.eqPreset, AmpProfiles.byId(current.modelId)),
+            presetName,
+        )
     }
 
     fun applyEqPreset(name: String) {
         val gains = EqPresets.values[name] ?: return
         updateSettings { it.copy(eqGains = gains, eqPreset = EqPresets.idFor(name)) }
-        applyGraphicEq()
+        applyGraphicEq(name)
     }
 
     fun selectGroup(id: String) {
@@ -169,7 +192,7 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
     fun applyPreset(preset: PresetSnapshot) {
         val current = _settings.value.withSnapshot(preset)
         updateSettings { current }
-        send(DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)))
+        send(DspProtocol.applySettings(current, AmpProfiles.byId(current.modelId)), preset.name)
     }
 
     fun deletePreset(id: String) = updateSettings { current ->
@@ -194,19 +217,36 @@ class DspViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun send(frames: List<ByteArray>) {
-        if (frames.isEmpty() || !bleState.value.ready) return
+    private fun send(frames: List<ByteArray>, presetName: String? = null) {
+        if (frames.isEmpty()) return
+        if (!bleState.value.ready) {
+            if (presetName != null) {
+                _presetTransferStatus.value = "$presetName is selected locally; connect to an amplifier to send it."
+            }
+            return
+        }
         if (!_settings.value.profileConfirmed) {
             _operationError.value = "Select the correct amplifier profile before sending DSP controls."
+            if (presetName != null) {
+                _presetTransferStatus.value = "$presetName was not sent: confirm the amplifier profile first."
+            }
             return
         }
         viewModelScope.launch {
             try {
                 _operationError.value = null
+                if (presetName != null) _presetTransferStatus.value = "Sending $presetName…"
                 bleRepository.writeFrames(frames)
+                if (presetName != null) {
+                    _presetTransferStatus.value =
+                        "$presetName sent · GATT write callbacks received; amplifier state is unconfirmed."
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (presetName != null) {
+                    _presetTransferStatus.value = "$presetName write failed; amplifier state is unknown."
+                }
                 reportError(error)
             }
         }

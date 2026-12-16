@@ -2,7 +2,7 @@
 
 ## Evidence boundary
 
-This note records the packet format encoded by the staged Android app and compared against the repository's existing `src/lib/bluetooth/protocol.ts` and iOS `ios-app/XDADSP/Jlbt.swift` implementations. It is not a vendor protocol specification. The protocol source provenance and authorization scope remain under review; this document does not grant redistribution rights.
+This note records packet formats encoded by the Android app and compared against the upstream TypeScript and iOS implementations. It is not a vendor protocol specification; capability statements are limited to those observed source encoders and are not a substitute for physical amplifier testing.
 
 ## GATT transport
 
@@ -51,9 +51,11 @@ The Android implementation does not fragment frames. If the required MTU is unav
 
 The app exposes ten graphic EQ points at 31, 62, 125, 250, 500, 1,000, 2,000, 4,000, 8,000, and 16,000 Hz. The existing encoder accepts five speaker-EQ points at 63, 240, 1,000, 6,500, and 12,000 Hz. Android interpolates the app values logarithmically to those five centers and clamps encoded gain to +/-9 dB. Profiles with a sub group use the existing sub centers 45, 63, 100, 200, and 320 Hz.
 
-For XDA94RB, the profile routes the front pair CH1/2 to protocol channel selector 1 and the rear pair CH3/4 to selector 3. Those selectors support separate crossover group settings in the app's command model; they are not evidence of independent amplifier/input gain. No gain command is exposed.
+The upstream EQ UI keeps one `eqGains` array and uses the selected output group to calculate/display its crossover response context. The inspected `encodeGraphic` implementation sends one shared speaker-EQ payload; it does not select front/rear channels before that write. Android follows this behavior and labels the group selector as crossover context only. Independent speaker EQ per channel pair is not established by the available source protocol and is not claimed.
 
-The app's six-band parametric EQ is stored locally only. No PEQ transfer packet has been established in the inspected encoders. The documented evidence also does not establish a hardware readback mechanism, remote-bass-level transfer, or RGB speed transfer.
+For XDA94RB, the profile routes the front pair CH1/2 to protocol channel selector 1 and the rear pair CH3/4 to selector 3 for filter/crossover commands. Those selectors are not evidence of independent EQ routing or amplifier/input gain. No gain command is exposed.
+
+The app's six-band parametric EQ is stored locally only. No PEQ transfer packet has been established in the inspected encoders. Built-in graphic EQ presets issue the shared graphic-EQ write; status reflects GATT callbacks only. The documented evidence also does not establish a hardware readback mechanism, independent pair EQ, amplifier gain, remote-bass-level transfer, or RGB speed transfer.
 
 ## Connection synchronization
 

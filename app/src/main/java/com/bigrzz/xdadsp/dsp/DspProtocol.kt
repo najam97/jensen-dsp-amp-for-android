@@ -116,16 +116,25 @@ object DspProtocol {
         var flags = if (mode == "off") 0 else 1
         if (mode == "cycle") flags = flags or 4
         if (mode == "breathe") flags = flags or 128
-        val (red, green, blue) = hslToRgb(rgb.hue, rgb.saturation)
-        val brightness = rgb.brightness.coerceIn(0, 100) / 100.0
+        val (red, green, blue) = rgbComponents(rgb)
         return frame(
             intArrayOf(
                 OP_RGB,
                 flags,
-                (red * brightness).roundToInt(),
-                (green * brightness).roundToInt(),
-                (blue * brightness).roundToInt(),
+                red,
+                green,
+                blue,
             ),
+        )
+    }
+
+    fun rgbComponents(rgb: RgbSettings): Triple<Int, Int, Int> {
+        val (red, green, blue) = hslToRgb(rgb.hue, rgb.saturation)
+        val brightness = rgb.brightness.coerceIn(0, 100) / 100.0
+        return Triple(
+            (red * brightness).roundToInt(),
+            (green * brightness).roundToInt(),
+            (blue * brightness).roundToInt(),
         )
     }
 

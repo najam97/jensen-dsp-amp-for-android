@@ -51,9 +51,19 @@ class DspProtocolTest {
     @Test
     fun rgbPacketUsesTheExistingCommandAndColorEncoding() {
         DspProtocol.resetSequence()
+        val settings = RgbSettings("solid", 0, 100, 100)
         assertEquals(
             "4A4C425400000001000000000001058901FF0000",
-            DspProtocol.hex(DspProtocol.rgb(RgbSettings("solid", 0, 100, 100))),
+            DspProtocol.hex(DspProtocol.rgb(settings)),
+        )
+        val encoded = DspProtocol.rgb(settings)
+        assertEquals(
+            DspProtocol.rgbComponents(settings),
+            Triple(
+                encoded[17].toInt() and 0xFF,
+                encoded[18].toInt() and 0xFF,
+                encoded[19].toInt() and 0xFF,
+            ),
         )
     }
 
@@ -79,6 +89,7 @@ class DspProtocolTest {
     @Test
     fun unverifiedFeaturesAreExplicitlyUnsupportedByTheHardwareEncoder() {
         assertFalse(HardwareCapabilities.hasIndependentAmplifierGain)
+        assertFalse(HardwareCapabilities.hasIndependentChannelEqTransfer)
         assertFalse(HardwareCapabilities.hasParametricEqTransfer)
         assertFalse(HardwareCapabilities.hasRemoteBassLevelTransfer)
         assertFalse(HardwareCapabilities.hasRgbSpeedTransfer)

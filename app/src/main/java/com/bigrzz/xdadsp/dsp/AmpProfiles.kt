@@ -87,6 +87,7 @@ object AmpProfiles {
 object HardwareCapabilities {
     const val hasProtocolReadback = false
     const val hasParametricEqTransfer = false
+    const val hasIndependentChannelEqTransfer = false
     const val hasIndependentAmplifierGain = false
     const val hasRemoteBassLevelTransfer = false
     const val hasRgbSpeedTransfer = false
